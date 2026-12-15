@@ -40,7 +40,27 @@ public final class HmiParser {
      *                   only cars whose centre lies inside are returned
      */
     public static List<Row> parse(Text text, Set<String> knownCodes, Rect rowFilter) {
-        List<Cell> cells = collectCells(text);
+        return parseCells(collectCells(text), knownCodes, rowFilter);
+    }
+
+    /**
+     * Merges the cells detected by two recognizers (typically Latin + Chinese)
+     * so a row missed by one engine is still recovered from the other.
+     */
+    public static List<Row> parse(Text primary, Text secondary,
+                                  Set<String> knownCodes, Rect rowFilter) {
+        List<Cell> cells = new ArrayList<>();
+        if (primary != null) {
+            cells.addAll(collectCells(primary));
+        }
+        if (secondary != null) {
+            cells.addAll(collectCells(secondary));
+        }
+        return parseCells(cells, knownCodes, rowFilter);
+    }
+
+    private static List<Row> parseCells(List<Cell> cells, Set<String> knownCodes,
+                                        Rect rowFilter) {
         if (cells.isEmpty()) {
             return new ArrayList<>();
         }
@@ -57,16 +77,11 @@ public final class HmiParser {
         if (cars.isEmpty()) {
             return new ArrayList<>();
         }
-        cars.sort(Comparator.comparingInt(cell -> cell.box.centerY()));
-        if (cars.size() > 5) {
-            int target = rowFilter == null
-                    ? cars.get(cars.size() / 2).box.centerY() : rowFilter.centerY();
-            final int center = target;
-            cars.sort(Comparator.comparingInt(
-                    cell -> Math.abs(cell.box.centerY() - center)));
-            cars = new ArrayList<>(cars.subList(0, 5));
-            cars.sort(Comparator.comparingInt(cell -> cell.box.centerY()));
-        }
+        // Keep at most five cars, chosen as the ones closest to five evenly
+        // spaced targets across the selected band. This anchors the rows to
+        // the user's selection instead of drifting up or down when the band
+        // contains a sliver of a neighbouring row.
+        cars = selectFiveRows(cars, rowFilter);
 
         int carColumnX = medianCenterX(cars);
         List<Cell> modelCandidates = new ArrayList<>();
@@ -192,6 +207,45 @@ public final class HmiParser {
     }
 
     /**
+     * Picks up to five car cells. When more than five are present (the band
+     * catches a sliver of an adjacent row), the five closest to evenly spaced
+     * targets across the band are kept, so the result does not drift.
+     */
+    private static List<Cell> selectFiveRows(List<Cell> cars, Rect rowFilter) {
+        if (cars.size() <= 5) {
+            cars.sort(Comparator.comparingInt(cell -> cell.box.centerY()));
+            return cars;
+        }
+        cars.sort(Comparator.comparingInt(cell -> cell.box.centerY()));
+        int top = rowFilter != null ? rowFilter.top : cars.get(0).box.centerY();
+        int bottom = rowFilter != null ? rowFilter.bottom
+                : cars.get(cars.size() - 1).box.centerY();
+        boolean[] used = new boolean[cars.size()];
+        List<Cell> chosen = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            int target = top + Math.round((i + 0.5f) * (bottom - top) / 5f);
+            int best = -1;
+            int bestDistance = Integer.MAX_VALUE;
+            for (int j = 0; j < cars.size(); j++) {
+                if (used[j]) {
+                    continue;
+                }
+                int distance = Math.abs(cars.get(j).box.centerY() - target);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = j;
+                }
+            }
+            if (best >= 0) {
+                used[best] = true;
+                chosen.add(cars.get(best));
+            }
+        }
+        chosen.sort(Comparator.comparingInt(cell -> cell.box.centerY()));
+        return chosen;
+    }
+
+    /**
      * Returns the bounding box of up to five car-number cells, used to
      * auto-position the crop box after a photo is loaded.
      */
@@ -201,14 +255,30 @@ public final class HmiParser {
      * the caller keeps the default box instead of jumping to a wrong area.
      */
     public static Rect detectRegion(Text text, Set<String> knownCodes) {
-        List<Cell> cells = collectCells(text);
+        return detectRegionCells(collectCells(text), knownCodes);
+    }
+
+    public static Rect detectRegion(Text primary, Text secondary,
+                                    Set<String> knownCodes) {
+        List<Cell> cells = new ArrayList<>();
+        if (primary != null) {
+            cells.addAll(collectCells(primary));
+        }
+        if (secondary != null) {
+            cells.addAll(collectCells(secondary));
+        }
+        return detectRegionCells(cells, knownCodes);
+    }
+
+    private static Rect detectRegionCells(List<Cell> cells, Set<String> knownCodes) {
         if (cells.isEmpty()) {
             return null;
         }
         List<Cell> allCars = cars(cells);
-        if (allCars.size() < 4) {
+        if (allCars.size() < 2) {
             return null;
         }
+        allCars.sort(Comparator.comparingInt(cell -> cell.box.centerY()));
         int medianHeight = medianHeight(allCars);
         List<List<Cell>> clusters = new ArrayList<>();
         List<Cell> current = new ArrayList<>();
@@ -230,26 +300,16 @@ public final class HmiParser {
                 block = cluster;
             }
         }
-        if (block.size() < 4) {
+        if (block.isEmpty()) {
             return null;
         }
-        int minGap = Integer.MAX_VALUE;
-        int maxGap = 0;
-        for (int i = 1; i < block.size(); i++) {
-            int gap = block.get(i).box.centerY() - block.get(i - 1).box.centerY();
-            if (gap > 2) {
-                minGap = Math.min(minGap, gap);
-                maxGap = Math.max(maxGap, gap);
-            }
-        }
-        if (minGap == Integer.MAX_VALUE || maxGap > minGap * 3) {
-            return null;
-        }
-        int contentCenter = 0;
+        int minCenter = Integer.MAX_VALUE;
+        int maxCenter = 0;
         for (Cell cell : cells) {
-            contentCenter = Math.max(contentCenter, cell.box.centerY());
+            minCenter = Math.min(minCenter, cell.box.centerY());
+            maxCenter = Math.max(maxCenter, cell.box.centerY());
         }
-        contentCenter /= 2;
+        int contentCenter = (minCenter + maxCenter) / 2;
         List<Cell> chosen;
         if (block.size() > 5) {
             // Pick the five consecutive rows closest to the middle of the
@@ -330,7 +390,23 @@ public final class HmiParser {
     }
 
     public static Layout detectLayout(Text text, Set<String> knownCodes, Rect filter) {
-        List<Cell> cells = collectCells(text);
+        return detectLayoutCells(collectCells(text), knownCodes, filter);
+    }
+
+    public static Layout detectLayout(Text primary, Text secondary,
+                                      Set<String> knownCodes, Rect filter) {
+        List<Cell> cells = new ArrayList<>();
+        if (primary != null) {
+            cells.addAll(collectCells(primary));
+        }
+        if (secondary != null) {
+            cells.addAll(collectCells(secondary));
+        }
+        return detectLayoutCells(cells, knownCodes, filter);
+    }
+
+    private static Layout detectLayoutCells(List<Cell> cells, Set<String> knownCodes,
+                                            Rect filter) {
         List<Cell> inRange = new ArrayList<>();
         for (Cell cell : cells) {
             if (filter == null || (cell.box.centerY() >= filter.top

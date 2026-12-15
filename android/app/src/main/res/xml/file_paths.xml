@@ -2,4 +2,6 @@
 <paths>
     <cache-path name="email" path="email/" />
     <cache-path name="hmi" path="hmi/" />
+    <cache-path name="templates_cache" path="templates/" />
+    <external-files-path name="templates_ext" path="templates/" />
 </paths>

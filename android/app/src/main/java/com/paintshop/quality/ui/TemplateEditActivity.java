@@ -1,6 +1,8 @@
 package com.paintshop.quality.ui;
 
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -14,6 +16,9 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -37,6 +42,7 @@ public class TemplateEditActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_template_edit);
+        applyWindowInsets();
         apiClient = ApiClient.get(this);
         RecyclerView list = findViewById(R.id.templatesList);
         list.setLayoutManager(new LinearLayoutManager(this));
@@ -64,23 +70,28 @@ public class TemplateEditActivity extends AppCompatActivity {
         });
     }
 
+    private void applyWindowInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
+    }
+
     private void openTemplate(TemplateSummary summary) {
-        File dir = new File(getCacheDir(), "templates");
-        File target = new File(dir, summary.area + ".xlsx");
-        toast("正在下载模板…");
+        File dir = new File(getExternalFilesDir(null), "templates");
+        if (!dir.exists() && !dir.mkdirs()) {
+            toast("无法创建模板保存目录");
+            return;
+        }
+        String safeName = summary.area == null ? "template"
+                : summary.area.replaceAll("[^\\u4e00-\\u9fa5A-Za-z0-9_-]", "_");
+        File target = new File(dir, safeName + ".xlsx");
+        toast("正在下载模板，完成后将自动打开…");
         apiClient.downloadTemplateToFile(summary.area, target, new ApiClient.Callback<File>() {
             @Override
             public void onSuccess(File file) {
-                Uri uri = FileProvider.getUriForFile(TemplateEditActivity.this,
-                        getPackageName() + ".fileprovider", file);
-                Intent intent = new Intent(Intent.ACTION_VIEW)
-                        .setDataAndType(uri, XLSX_MIME)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                try {
-                    startActivity(Intent.createChooser(intent, "打开模板"));
-                } catch (RuntimeException error) {
-                    toast("没有可打开xlsx的应用，请安装WPS或Excel");
-                }
+                openInEditor(file);
             }
 
             @Override
@@ -88,6 +99,40 @@ public class TemplateEditActivity extends AppCompatActivity {
                 toast("下载模板失败：" + message);
             }
         });
+    }
+
+    private void openInEditor(File file) {
+        Uri uri;
+        try {
+            uri = FileProvider.getUriForFile(this,
+                    getPackageName() + ".fileprovider", file);
+        } catch (RuntimeException error) {
+            toast("无法共享模板文件，请重试");
+            return;
+        }
+        int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        Intent edit = new Intent(Intent.ACTION_EDIT)
+                .setDataAndType(uri, XLSX_MIME)
+                .addFlags(flags);
+        Intent view = new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, XLSX_MIME)
+                .addFlags(flags);
+        PackageManager pm = getPackageManager();
+        for (Intent intent : new Intent[]{edit, view}) {
+            for (ResolveInfo info : pm.queryIntentActivities(intent, 0)) {
+                grantUriPermission(info.activityInfo.packageName, uri, flags);
+            }
+        }
+        Intent chooser = pm.resolveActivity(edit, 0) != null
+                ? Intent.createChooser(edit, "用WPS/Excel编辑模板")
+                : Intent.createChooser(view, "打开模板");
+        chooser.addFlags(flags);
+        try {
+            startActivity(chooser);
+        } catch (RuntimeException error) {
+            toast("没有可打开xlsx的应用，请安装WPS或Excel");
+        }
     }
 
     private void deleteTemplate(TemplateSummary summary) {

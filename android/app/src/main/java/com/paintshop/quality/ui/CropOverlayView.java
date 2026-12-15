@@ -58,8 +58,8 @@ public class CropOverlayView extends View {
         imageRect.set(rect);
         userAdjusted = false;
         if (cropRect.isEmpty()) {
-            float insetX = rect.width() * 0.04f;
-            float insetY = rect.height() * 0.08f;
+            float insetX = rect.width() * 0.15f;
+            float insetY = rect.height() * 0.20f;
             cropRect.set(rect.left + insetX, rect.top + insetY,
                     rect.right - insetX, rect.bottom - insetY);
         } else {

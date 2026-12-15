@@ -30,6 +30,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
 import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
@@ -185,40 +186,55 @@ public class HmiScanActivity extends AppCompatActivity {
             return;
         }
         Bitmap small = prepareAutoBitmap(bitmap);
-        TextRecognizer recognizer = TextRecognition.getClient(
-                new ChineseTextRecognizerOptions.Builder().build());
-        recognizer.process(InputImage.fromBitmap(small, 0))
-                .addOnSuccessListener(text -> {
-                    if (cropOverlay.hasUserAdjusted()) {
-                        return;
-                    }
-                    Rect region = HmiParser.detectRegion(text, knownModelCodes);
-                    RectF imageRect = cropOverlay.getImageRect();
-                    if (region == null || imageRect.isEmpty()) {
-                        statusText.setText("未自动定位到车号，请手动调整选择框后点识别");
-                        return;
-                    }
-                    float scaleX = bitmap.getWidth() / (float) small.getWidth();
-                    float scaleY = bitmap.getHeight() / (float) small.getHeight();
-                    float left = region.left * scaleX;
-                    float top = region.top * scaleY;
-                    float right = region.right * scaleX;
-                    float bottom = region.bottom * scaleY;
-                    float padX = (right - left) * 0.04f;
-                    float padY = (bottom - top) * 0.02f;
-                    left = Math.max(0, left - padX);
-                    top = Math.max(0, top - padY);
-                    right = Math.min(bitmap.getWidth(), right + padX);
-                    bottom = Math.min(bitmap.getHeight(), bottom + padY);
-                    float viewLeft = imageRect.left + left / bitmap.getWidth() * imageRect.width();
-                    float viewTop = imageRect.top + top / bitmap.getHeight() * imageRect.height();
-                    float viewRight = imageRect.left + right / bitmap.getWidth() * imageRect.width();
-                    float viewBottom = imageRect.top + bottom / bitmap.getHeight() * imageRect.height();
-                    cropOverlay.setCropRect(new RectF(viewLeft, viewTop, viewRight, viewBottom));
-                    statusText.setText("已自动锁定5行车号，可直接点“识别”；也可拖动四角微调");
+        TextRecognizer latin = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        latin.process(InputImage.fromBitmap(small, 0))
+                .addOnSuccessListener(latinText -> {
+                    TextRecognizer chinese = TextRecognition.getClient(
+                            new ChineseTextRecognizerOptions.Builder().build());
+                    chinese.process(InputImage.fromBitmap(small, 0))
+                            .addOnSuccessListener(chineseText -> applyAutoRegion(small,
+                                    HmiParser.detectRegion(latinText, chineseText, knownModelCodes)))
+                            .addOnFailureListener(error -> applyAutoRegion(small,
+                                    HmiParser.detectRegion(latinText, knownModelCodes)));
                 })
-                .addOnFailureListener(error ->
-                        statusText.setText("自动定位失败，请手动调整选择框后点识别"));
+                .addOnFailureListener(error -> {
+                    TextRecognizer chinese = TextRecognition.getClient(
+                            new ChineseTextRecognizerOptions.Builder().build());
+                    chinese.process(InputImage.fromBitmap(small, 0))
+                            .addOnSuccessListener(text -> applyAutoRegion(small,
+                                    HmiParser.detectRegion(text, knownModelCodes)))
+                            .addOnFailureListener(inner -> statusText.setText(
+                                    "自动定位失败，请手动调整选择框后点识别"));
+                });
+    }
+
+    private void applyAutoRegion(Bitmap small, Rect region) {
+        if (cropOverlay.hasUserAdjusted()) {
+            return;
+        }
+        RectF imageRect = cropOverlay.getImageRect();
+        if (region == null || imageRect.isEmpty()) {
+            statusText.setText("未自动定位到车号，请手动调整选择框后点识别");
+            return;
+        }
+        float scaleX = bitmap.getWidth() / (float) small.getWidth();
+        float scaleY = bitmap.getHeight() / (float) small.getHeight();
+        float left = region.left * scaleX;
+        float top = region.top * scaleY;
+        float right = region.right * scaleX;
+        float bottom = region.bottom * scaleY;
+        float padX = (right - left) * 0.04f;
+        float padY = (bottom - top) * 0.02f;
+        left = Math.max(0, left - padX);
+        top = Math.max(0, top - padY);
+        right = Math.min(bitmap.getWidth(), right + padX);
+        bottom = Math.min(bitmap.getHeight(), bottom + padY);
+        float viewLeft = imageRect.left + left / bitmap.getWidth() * imageRect.width();
+        float viewTop = imageRect.top + top / bitmap.getHeight() * imageRect.height();
+        float viewRight = imageRect.left + right / bitmap.getWidth() * imageRect.width();
+        float viewBottom = imageRect.top + bottom / bitmap.getHeight() * imageRect.height();
+        cropOverlay.setCropRect(new RectF(viewLeft, viewTop, viewRight, viewBottom));
+        statusText.setText("已自动锁定5行车号，可直接点“识别”；也可拖动四角微调");
     }
 
     private Bitmap prepareAutoBitmap(Bitmap source) {
@@ -249,36 +265,31 @@ public class HmiScanActivity extends AppCompatActivity {
             Toast.makeText(this, "选择框太扁，请框住5行车号和车型", Toast.LENGTH_SHORT).show();
             return;
         }
-        // The crop defines which rows are used; the full image width is kept so
-        // the model column is never cut off.
+        // Keep the selection width plus a pad to the right so the model column
+        // is never cut off, but drop the unrelated columns that confuse OCR.
+        // Rows come only from the selected vertical band, so the result cannot
+        // drift above or below the framed rows.
+        int padRight = Math.round(region.width() * 0.25f);
+        int left = Math.max(0, region.left);
+        int right = Math.min(bitmap.getWidth(), region.right + padRight);
+        int top = Math.max(0, region.top);
+        int bottom = Math.min(bitmap.getHeight(), region.bottom);
         Bitmap cropped;
         try {
-            cropped = Bitmap.createBitmap(bitmap, 0, region.top,
-                    bitmap.getWidth(), region.height());
+            cropped = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top);
         } catch (IllegalArgumentException error) {
             Toast.makeText(this, "选择框超出图片范围，请重新调整", Toast.LENGTH_SHORT).show();
             return;
         }
-        // Recognize only the selected region, enlarged. Small HMI digits are the
-        // main reason ML Kit misses rows on full-size photos.
-        Bitmap scaled = upscaleForOcr(cropped);
+        // Enlarge the band so each row is tall enough for ML Kit; small digits
+        // are the main reason rows are missed on full-size photos.
+        Bitmap scaled = upscaleBand(cropped);
         Rect filter = new Rect(0, 0, scaled.getWidth(), scaled.getHeight());
 
         recognizeButton.setEnabled(false);
         applyButton.setEnabled(false);
         statusText.setText("正在识别HMI屏幕…");
-        TextRecognizer chinese = TextRecognition.getClient(
-                new ChineseTextRecognizerOptions.Builder().build());
-        chinese.process(InputImage.fromBitmap(scaled, 0))
-                .addOnSuccessListener(text -> {
-                    List<HmiParser.Row> rows = HmiParser.parse(text, knownModelCodes, filter);
-                    HmiParser.Layout layout = HmiParser.detectLayout(text, knownModelCodes, filter);
-                    finishRecognition(scaled, rows, layout);
-                })
-                .addOnFailureListener(error -> {
-                    recognizeButton.setEnabled(true);
-                    statusText.setText("识别失败：" + error.getMessage());
-                });
+        runDualRecognize(scaled, filter);
     }
 
     private Rect toBitmapRect(RectF crop, RectF imageRect) {
@@ -295,59 +306,88 @@ public class HmiScanActivity extends AppCompatActivity {
         return new Rect(left, top, right, bottom);
     }
 
-    private Bitmap upscaleForOcr(Bitmap source) {
+    private Bitmap upscaleBand(Bitmap source) {
         int width = source.getWidth();
         int height = source.getHeight();
-        float scale = 2200f / Math.max(width, height);
+        // Target a band height around 1200px so each of the five rows is tall
+        // enough for ML Kit, while capping the width to keep memory low.
+        float scale = 1200f / height;
         scale = Math.max(1f, Math.min(3f, scale));
-        if (scale <= 1.05f) {
+        int newWidth = Math.round(width * scale);
+        int newHeight = Math.round(height * scale);
+        if (newWidth > 6000) {
+            float shrink = 6000f / newWidth;
+            newWidth = 6000;
+            newHeight = Math.round(newHeight * shrink);
+        }
+        if (newWidth == width && newHeight == height) {
             return source;
         }
-        Bitmap scaled = Bitmap.createScaledBitmap(source,
-                Math.round(width * scale), Math.round(height * scale), true);
+        Bitmap scaled = Bitmap.createScaledBitmap(source, newWidth, newHeight, true);
         if (scaled != source) {
             source.recycle();
         }
         return scaled;
     }
 
-    private void finishRecognition(Bitmap scaled, List<HmiParser.Row> rows,
-                                   HmiParser.Layout layout) {
-        if (isComplete(rows)) {
-            // Still verify each row at a higher resolution: small digits are
-            // often read wrong even when every row was detected.
-            refineEachRow(scaled, rows, layout);
-            return;
-        }
-        statusText.setText("正在用第二个识别引擎再次识别…");
+    private void runDualRecognize(Bitmap scaled, Rect filter) {
         TextRecognizer latin = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-        Rect full = new Rect(0, 0, scaled.getWidth(), scaled.getHeight());
         latin.process(InputImage.fromBitmap(scaled, 0))
-                .addOnSuccessListener(text -> {
-                    List<HmiParser.Row> second = HmiParser.parse(text, knownModelCodes, full);
-                    List<HmiParser.Row> combined = mergeByPosition(rows, second);
-                    if (isComplete(combined)) {
-                        refineEachRow(scaled, combined, layout);
-                    } else {
-                        enhanceAndRecognize(scaled, combined, layout);
-                    }
-                })
-                .addOnFailureListener(error -> enhanceAndRecognize(scaled, rows, layout));
+                .addOnSuccessListener(latinText -> runChinesePass(scaled, filter, latinText))
+                .addOnFailureListener(error -> runChinesePass(scaled, filter, null));
     }
 
-    private void enhanceAndRecognize(Bitmap scaled, List<HmiParser.Row> base,
-                                     HmiParser.Layout layout) {
-        statusText.setText("正在增强对比度再次识别…");
-        Bitmap enhanced = enhanceForOcr(scaled);
-        Rect full = new Rect(0, 0, enhanced.getWidth(), enhanced.getHeight());
+    private void runChinesePass(Bitmap scaled, Rect filter, Text latinText) {
+        statusText.setText("正在用中英文双引擎识别…");
         TextRecognizer chinese = TextRecognition.getClient(
                 new ChineseTextRecognizerOptions.Builder().build());
-        chinese.process(InputImage.fromBitmap(enhanced, 0))
-                .addOnSuccessListener(text -> {
-                    List<HmiParser.Row> third = HmiParser.parse(text, knownModelCodes, full);
-                    refineEachRow(scaled, mergeByPosition(base, third), layout);
+        chinese.process(InputImage.fromBitmap(scaled, 0))
+                .addOnSuccessListener(chineseText -> {
+                    List<HmiParser.Row> rows = HmiParser.parse(
+                            latinText, chineseText, knownModelCodes, filter);
+                    HmiParser.Layout layout = HmiParser.detectLayout(
+                            latinText, chineseText, knownModelCodes, filter);
+                    finalizeRecognition(scaled, rows, layout, filter, false);
                 })
-                .addOnFailureListener(error -> refineEachRow(scaled, base, layout));
+                .addOnFailureListener(error -> {
+                    List<HmiParser.Row> rows = HmiParser.parse(latinText, knownModelCodes, filter);
+                    HmiParser.Layout layout = HmiParser.detectLayout(
+                            latinText, knownModelCodes, filter);
+                    finalizeRecognition(scaled, rows, layout, filter, false);
+                });
+    }
+
+    private void finalizeRecognition(Bitmap scaled, List<HmiParser.Row> rows,
+                                     HmiParser.Layout layout, Rect filter,
+                                     boolean enhancedDone) {
+        int nonEmpty = 0;
+        for (HmiParser.Row row : rows) {
+            if (!row.carNumber.isEmpty()) {
+                nonEmpty++;
+            }
+        }
+        if (!enhancedDone && nonEmpty < 4) {
+            statusText.setText("正在增强对比度再次识别…");
+            Bitmap enhanced = enhanceForOcr(scaled);
+            TextRecognizer latin = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            latin.process(InputImage.fromBitmap(enhanced, 0))
+                    .addOnSuccessListener(latinText -> {
+                        TextRecognizer chinese = TextRecognition.getClient(
+                                new ChineseTextRecognizerOptions.Builder().build());
+                        chinese.process(InputImage.fromBitmap(enhanced, 0))
+                                .addOnSuccessListener(chineseText -> {
+                                    List<HmiParser.Row> extra = HmiParser.parse(
+                                            latinText, chineseText, knownModelCodes, filter);
+                                    refineEachRow(scaled, mergeByPosition(rows, extra),
+                                            layout, filter);
+                                })
+                                .addOnFailureListener(error -> refineEachRow(
+                                        scaled, rows, layout, filter));
+                    })
+                    .addOnFailureListener(error -> refineEachRow(scaled, rows, layout, filter));
+            return;
+        }
+        refineEachRow(scaled, rows, layout, filter);
     }
 
     private boolean isComplete(List<HmiParser.Row> rows) {
@@ -425,39 +465,23 @@ public class HmiScanActivity extends AppCompatActivity {
      * that missed or misread small digits are replaced by the focused result.
      */
     private void refineEachRow(Bitmap scaled, List<HmiParser.Row> rows,
-                               HmiParser.Layout layout) {
+                               HmiParser.Layout layout, Rect filter) {
         statusText.setText("正在逐行精识别…");
+        float bandTop = filter.top;
+        float bandBottom = filter.bottom;
+        float bandHeight = bandBottom - bandTop;
+        float spacing = bandHeight / 5f;
+        // Anchor five slots to five evenly spaced centres across the user's
+        // selection band. This guarantees we try exactly the five framed rows
+        // and never drift to a neighbouring row, even if layout detection only
+        // saw a subset of them.
         List<Float> centers = new ArrayList<>();
-        for (Integer center : layout.rowCenters) {
-            if (center >= 2 && center <= scaled.getHeight() - 2) {
-                centers.add((float) center);
-            }
-        }
-        for (HmiParser.Row row : rows) {
-            boolean covered = false;
-            for (float center : centers) {
-                if (Math.abs(center - row.centerY) <= 12) {
-                    covered = true;
-                    break;
-                }
-            }
-            if (!covered && row.centerY >= 2 && row.centerY <= scaled.getHeight() - 2) {
-                centers.add((float) row.centerY);
-            }
-        }
-        centers.sort(Float::compareTo);
-        if (centers.isEmpty()) {
-            for (int i = 0; i < 5; i++) {
-                centers.add((i + 0.5f) * scaled.getHeight() / 5f);
-            }
-        }
-        float spacing = medianCenterGap(centers);
-        if (spacing <= 0) {
-            spacing = scaled.getHeight() / 5f;
+        for (int i = 0; i < 5; i++) {
+            centers.add(bandTop + (i + 0.5f) * spacing);
         }
         List<HmiParser.Row> slots = new ArrayList<>();
         for (float center : centers) {
-            HmiParser.Row base = nearestRow(rows, center, Math.max(10, spacing * 0.45f));
+            HmiParser.Row base = nearestRow(rows, center, Math.max(10, spacing * 0.5f));
             slots.add(base == null
                     ? new HmiParser.Row("", "", 0, Math.round(center), 0) : base);
         }

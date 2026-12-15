@@ -343,29 +343,30 @@ public class AdminActivity extends AppCompatActivity {
         }
         final Button button = findViewById(R.id.sendEmailButton);
         button.setEnabled(false);
-        downloadAll(targets, email, button);
+        downloadAll(targets, email, button, responsibility);
     }
 
-    private void downloadAll(List<String> areas, String email, Button button) {
+    private void downloadAll(List<String> areas, String email, Button button, String responsibility) {
         deletePendingShareFiles();
         if (areas.isEmpty()) {
             button.setEnabled(true);
             showLongError("没有可导出的检查区域", "当前责任区域下没有可用检查区域");
             return;
         }
-        downloadAt(areas, 0, email, button);
+        downloadAt(areas, 0, email, button, responsibility);
     }
 
-    private void downloadAt(List<String> areas, int index, String email, Button button) {
+    private void downloadAt(List<String> areas, int index, String email, Button button,
+                            String responsibility) {
         if (index >= areas.size()) {
             button.setEnabled(true);
-            java.io.File zip = zipPendingFiles();
+            java.io.File zip = zipPendingFiles(responsibility);
             if (zip == null) {
                 deletePendingShareFiles();
                 showLongError("压缩失败", "无法生成压缩包，请重试");
                 return;
             }
-            openMailClient(zip, email, areas.size());
+            openMailClient(zip, email, areas.size(), responsibility);
             return;
         }
         String area = areas.get(index);
@@ -376,7 +377,7 @@ public class AdminActivity extends AppCompatActivity {
             @Override
             public void onSuccess(java.io.File file) {
                 pendingShareFiles.add(file);
-                downloadAt(areas, index + 1, email, button);
+                downloadAt(areas, index + 1, email, button, responsibility);
             }
 
             @Override
@@ -388,12 +389,17 @@ public class AdminActivity extends AppCompatActivity {
         });
     }
 
-    private java.io.File zipPendingFiles() {
+    private java.io.File zipPendingFiles(String responsibility) {
         java.io.File dir = new java.io.File(getCacheDir(), "email");
         if (!dir.exists() && !dir.mkdirs()) {
             return null;
         }
-        java.io.File zip = new java.io.File(dir, "质量检查记录-" + selectedDate + ".zip");
+        String safeArea = responsibility == null ? "" : responsibility.trim()
+                .replaceAll("[\\\\/:*?\"<>|]", "_");
+        String name = safeArea.isEmpty()
+                ? "质量检查记录-" + selectedDate + ".zip"
+                : "质量检查记录-" + safeArea + "-" + selectedDate + ".zip";
+        java.io.File zip = new java.io.File(dir, name);
         if (zip.exists() && !zip.delete()) {
             return null;
         }
@@ -422,17 +428,24 @@ public class AdminActivity extends AppCompatActivity {
         return zip;
     }
 
-    private void openMailClient(java.io.File zip, String email, int areaCount) {
+    private void openMailClient(java.io.File zip, String email, int areaCount,
+                                String responsibility) {
         try {
             Uri uri = FileProvider.getUriForFile(this,
                     getPackageName() + ".fileprovider", zip);
+            String areaLabel = responsibility == null ? "" : responsibility.trim();
+            String subject = areaLabel.isEmpty()
+                    ? "质量检查记录 " + selectedDate
+                    : "质量检查记录 " + areaLabel + " " + selectedDate;
+            String body = areaLabel.isEmpty()
+                    ? "附件为 " + selectedDate + " 质量检查记录压缩包（共" + areaCount + "个检查区域），请查收。"
+                    : "附件为 " + areaLabel + " " + selectedDate + " 质量检查记录压缩包（共" + areaCount + "个检查区域），请查收。";
             Intent base = new Intent(Intent.ACTION_SEND);
             base.setType("application/zip");
             base.putExtra(Intent.EXTRA_STREAM, uri);
             base.putExtra(Intent.EXTRA_EMAIL, new String[]{email});
-            base.putExtra(Intent.EXTRA_SUBJECT, "质量检查记录 " + selectedDate);
-            base.putExtra(Intent.EXTRA_TEXT, "附件为 " + selectedDate
-                    + " 质量检查记录压缩包（共" + areaCount + "个检查区域），请查收。");
+            base.putExtra(Intent.EXTRA_SUBJECT, subject);
+            base.putExtra(Intent.EXTRA_TEXT, body);
             base.setClipData(ClipData.newRawUri("zip", uri));
             base.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             copyRecipient(email);
