@@ -55,13 +55,25 @@ public class CropOverlayView extends View {
     }
 
     public void setImageRect(RectF rect) {
+        RectF previous = new RectF(imageRect);
         imageRect.set(rect);
-        userAdjusted = false;
         if (cropRect.isEmpty()) {
             float insetX = rect.width() * 0.15f;
             float insetY = rect.height() * 0.20f;
             cropRect.set(rect.left + insetX, rect.top + insetY,
                     rect.right - insetX, rect.bottom - insetY);
+        } else if (!previous.isEmpty()
+                && previous.width() > 0 && previous.height() > 0) {
+            // 图片区域因布局变化而缩放时，按同一比例把选择框映射过去，
+            // 保证点“识别”前后选择框在图片上的位置和大小完全不变。
+            float scaleX = rect.width() / previous.width();
+            float scaleY = rect.height() / previous.height();
+            cropRect.set(
+                    rect.left + (cropRect.left - previous.left) * scaleX,
+                    rect.top + (cropRect.top - previous.top) * scaleY,
+                    rect.left + (cropRect.right - previous.left) * scaleX,
+                    rect.top + (cropRect.bottom - previous.top) * scaleY);
+            clampCrop();
         } else {
             clampCrop();
         }
@@ -71,6 +83,13 @@ public class CropOverlayView extends View {
     public void setCropRect(RectF rect) {
         cropRect.set(rect);
         clampCrop();
+        invalidate();
+    }
+
+    /** 换新照片时重置选择框，回到默认位置 */
+    public void resetSelection() {
+        cropRect.setEmpty();
+        userAdjusted = false;
         invalidate();
     }
 

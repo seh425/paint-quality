@@ -43,8 +43,9 @@
     <TextView
         android:id="@+id/hmiStatusText"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="84dp"
         android:layout_marginTop="6dp"
+        android:scrollbars="vertical"
         android:text="请先拍照或导入HMI照片"
         android:textSize="12sp" />
 

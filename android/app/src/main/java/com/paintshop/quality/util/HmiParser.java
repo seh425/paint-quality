@@ -79,7 +79,7 @@ public final class HmiParser {
         }
         // 行中心来自真实检测到的车号行，绝不把选区平均切成5份，
         // 否则当框内行数不是5时会整体错位。
-        List<Integer> centers = planCenters(inRange, rowFilter);
+        List<Integer> centers = planCenters(inRange, cells, rowFilter, true);
         float spacing = medianGap(centers, inRange);
         float tolerance = Math.max(10f, Math.min(spacing * 0.45f,
                 Math.max(12f, medianHeight(inRange) * 1.2f)));
@@ -256,10 +256,20 @@ public final class HmiParser {
         if (inRange.isEmpty()) {
             return new ArrayList<>();
         }
-        return planCenters(inRange, filter);
+        return planCenters(inRange, cells, filter, true);
     }
 
-    static List<Integer> planCenters(List<Cell> carCells, Rect filter) {
+    /**
+     * 按真实行距重建行网格，再从网格顶端取5行。
+     *
+     * 绿白相间的屏幕上 ML Kit 常隔行漏检，如果直接对“检测到的行”取前5个，
+     * 结果就会跨行。这里先用最小行距推断真实行距，重建连续网格，保证取到的
+     * 是框内自上而下的连续5行。
+     *
+     * @param fromTop true=从选区顶端取5行（识别用）；false=取靠近中心的5行（自动定位用）
+     */
+    static List<Integer> planCenters(List<Cell> carCells, List<Cell> allCells,
+                                     Rect filter, boolean fromTop) {
         List<Integer> centers = new ArrayList<>();
         for (Cell cell : carCells) {
             centers.add(cell.box.centerY());
@@ -272,49 +282,90 @@ public final class HmiParser {
                 merged.add(center);
             }
         }
-        int bandTop = filter != null ? filter.top : merged.get(0);
+        if (merged.isEmpty()) {
+            return merged;
+        }
+
+        int step = Math.max(4, Math.round(estimatePitch(merged, allCells, carCells)));
+        int bandTop = filter != null ? filter.top : merged.get(0) - step;
         int bandBottom = filter != null ? filter.bottom
-                : merged.get(merged.size() - 1);
-        int bandCenter = (bandTop + bandBottom) / 2;
+                : merged.get(merged.size() - 1) + step;
 
-        if (merged.size() >= 5) {
-            int bestStart = 0;
-            int bestDistance = Integer.MAX_VALUE;
-            for (int start = 0; start + 5 <= merged.size(); start++) {
-                int mid = (merged.get(start) + merged.get(start + 4)) / 2;
-                int distance = Math.abs(mid - bandCenter);
-                if (distance < bestDistance) {
-                    bestDistance = distance;
-                    bestStart = start;
-                }
-            }
-            return new ArrayList<>(merged.subList(bestStart, bestStart + 5));
-        }
-
-        float spacing = medianGap(merged, carCells);
-        if (spacing <= 1f) {
-            spacing = Math.max(12f, (bandBottom - bandTop) / 5f);
-        }
-        List<Integer> result = new ArrayList<>(merged);
+        // 顶端若还容得下一整行（框顶部有一行只露出一部分），向上补一行
+        int first = merged.get(0);
         int guard = 0;
-        while (result.size() < 5 && guard++ < 20) {
-            int first = result.get(0);
-            int last = result.get(result.size() - 1);
-            int up = first - Math.round(spacing);
-            int down = last + Math.round(spacing);
-            boolean canUp = up >= bandTop - spacing * 0.6f;
-            boolean canDown = down <= bandBottom + spacing * 0.6f;
-            if (canUp && (!canDown || result.size() % 2 == 0)) {
-                result.add(0, up);
-            } else if (canDown) {
-                result.add(down);
-            } else if (canUp) {
-                result.add(0, up);
-            } else {
-                break;
+        while (first - step >= bandTop + step * 0.2f && guard++ < 5) {
+            first -= step;
+        }
+        List<Integer> grid = new ArrayList<>();
+        for (int value = first; value <= bandBottom + step * 0.35f; value += step) {
+            grid.add(value);
+        }
+        if (grid.isEmpty()) {
+            grid = merged;
+        }
+
+        List<Integer> result = new ArrayList<>();
+        if (fromTop) {
+            int index = 0;
+            while (result.size() < 5) {
+                if (index < grid.size()) {
+                    result.add(grid.get(index));
+                } else {
+                    result.add(result.get(result.size() - 1) + step);
+                }
+                index++;
+            }
+            return result;
+        }
+        if (grid.size() <= 5) {
+            return new ArrayList<>(grid);
+        }
+        int bandCenter = (bandTop + bandBottom) / 2;
+        int bestStart = 0;
+        int bestDistance = Integer.MAX_VALUE;
+        for (int start = 0; start + 5 <= grid.size(); start++) {
+            int mid = (grid.get(start) + grid.get(start + 4)) / 2;
+            int distance = Math.abs(mid - bandCenter);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                bestStart = start;
             }
         }
-        return result;
+        return new ArrayList<>(grid.subList(bestStart, bestStart + 5));
+    }
+
+    /**
+     * 推断真实行距：取相邻行的最小间距；若该间距明显大于字高（说明中间有行
+     * 漏检，例如绿白相间背景），按字高细分回真实行距。
+     */
+    private static float estimatePitch(List<Integer> centers, List<Cell> allCells,
+                                       List<Cell> carCells) {
+        List<Integer> gaps = new ArrayList<>();
+        for (int i = 1; i < centers.size(); i++) {
+            int gap = centers.get(i) - centers.get(i - 1);
+            if (gap > 3) {
+                gaps.add(gap);
+            }
+        }
+        if (gaps.isEmpty()) {
+            return Math.max(12f, medianHeight(carCells) * 1.2f);
+        }
+        gaps.sort(Integer::compareTo);
+        int minGap = gaps.get(0);
+        int medianGap = gaps.get(gaps.size() / 2);
+        float height = medianHeight(carCells);
+        if (!allCells.isEmpty()) {
+            height = Math.max(height, medianHeight(allCells) * 0.55f);
+        }
+        // 只有“间距均匀但明显大于字高”时，才判定为隔行漏检并按倍数细分；
+        // 间距本身有大小混合说明最小间距已经是真实行距，不能再拆。
+        float ratio = medianGap / (float) minGap;
+        if (ratio < 1.35f && height > 1f && minGap > height * 1.75f) {
+            int divisions = Math.max(1, Math.min(3, Math.round(minGap / height)));
+            return minGap / (float) divisions;
+        }
+        return minGap;
     }
 
     /** 相邻行中心的中位间距；只有一行时按字高估算 */
@@ -389,7 +440,7 @@ public final class HmiParser {
         int minTop = allCars.get(0).box.top;
         int maxBottom = allCars.get(allCars.size() - 1).box.bottom;
         Rect contentBand = new Rect(0, minTop - rowHeight, 0, maxBottom + rowHeight);
-        List<Integer> centers = planCenters(allCars, contentBand);
+        List<Integer> centers = planCenters(allCars, cells, contentBand, false);
 
         Set<String> known = normalizeKnown(knownCodes);
         int carLeft = Integer.MAX_VALUE;
@@ -425,8 +476,10 @@ public final class HmiParser {
         Column modelColumn = chooseModelColumn(clusterColumns(modelCandidates),
                 carCenterX, known);
 
-        int top = centers.get(0) - rowHeight;
-        int bottom = centers.get(centers.size() - 1) + rowHeight;
+        // 上下各留半行，让自动框正好是5行高（原来留一整个字高会框进7~11行）
+        int half = Math.round(spacing * 0.55f);
+        int top = centers.get(0) - half;
+        int bottom = centers.get(centers.size() - 1) + half;
         Rect union = new Rect(carLeft, top, carRight, bottom);
         if (modelColumn != null) {
             int right = 0;
