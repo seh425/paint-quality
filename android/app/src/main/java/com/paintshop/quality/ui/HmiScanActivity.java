@@ -267,6 +267,18 @@ public class HmiScanActivity extends AppCompatActivity {
     }
 
     private void recognize() {
+        try {
+            startRecognize();
+        } catch (Throwable error) {
+            // 内存不足等异常不能让应用闪退
+            recognizeButton.setEnabled(true);
+            applyButton.setEnabled(!recognizedRows.isEmpty());
+            statusText.setText("识别失败：" + error.getClass().getSimpleName()
+                    + "，请重新导入照片或缩小选择框后重试。");
+        }
+    }
+
+    private void startRecognize() {
         if (bitmap == null) {
             Toast.makeText(this, "请先拍照或导入HMI照片", Toast.LENGTH_SHORT).show();
             return;
@@ -286,7 +298,9 @@ public class HmiScanActivity extends AppCompatActivity {
         // is never cut off, but drop the unrelated columns that confuse OCR.
         // Rows come only from the selected vertical band, so the result cannot
         // drift above or below the framed rows.
-        int padRight = Math.round(region.width() * 0.25f);
+        // 向右多留余量：车型列通常比车号列更靠右，留窄了会切掉车型列，
+        // 也会让“行定位”缺少参考列而出现跨行识别。
+        int padRight = Math.round(region.width() * 0.65f);
         int left = Math.max(0, region.left);
         int right = Math.min(bitmap.getWidth(), region.right + padRight);
         int top = Math.max(0, region.top);
@@ -301,6 +315,9 @@ public class HmiScanActivity extends AppCompatActivity {
         // Enlarge the band so each row is tall enough for ML Kit; small digits
         // are the main reason rows are missed on full-size photos.
         Bitmap scaled = upscaleBand(cropped);
+        if (bandSource != null && bandSource != cropped && !bandSource.isRecycled()) {
+            bandSource.recycle();
+        }
         bandSource = cropped;
         Rect filter = new Rect(0, 0, scaled.getWidth(), scaled.getHeight());
 
@@ -377,36 +394,62 @@ public class HmiScanActivity extends AppCompatActivity {
         return upscaled;
     }
 
+    private void failRecognition(Throwable error) {
+        recognizeButton.setEnabled(true);
+        applyButton.setEnabled(!recognizedRows.isEmpty());
+        statusText.setText("识别失败：" + error.getClass().getSimpleName()
+                + "，请重新导入照片或缩小选择框后重试。");
+    }
+
     private void runDualRecognize(Bitmap scaled, Rect filter) {
-        TextRecognizer latin = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-        latin.process(InputImage.fromBitmap(scaled, 0))
-                .addOnSuccessListener(latinText -> runChinesePass(scaled, filter, latinText))
-                .addOnFailureListener(error -> runChinesePass(scaled, filter, null));
+        try {
+            TextRecognizer latin = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            latin.process(InputImage.fromBitmap(scaled, 0))
+                    .addOnSuccessListener(latinText -> runChinesePass(scaled, filter, latinText))
+                    .addOnFailureListener(error -> runChinesePass(scaled, filter, null));
+        } catch (Throwable error) {
+            failRecognition(error);
+        }
     }
 
     private void runChinesePass(Bitmap scaled, Rect filter, Text latinText) {
         statusText.setText("正在用中英文双引擎识别…");
-        TextRecognizer chinese = TextRecognition.getClient(
-                new ChineseTextRecognizerOptions.Builder().build());
-        chinese.process(InputImage.fromBitmap(scaled, 0))
-                .addOnSuccessListener(chineseText -> {
-                    List<HmiParser.Row> rows = HmiParser.parse(
-                            latinText, chineseText, knownModelCodes, filter);
-                    HmiParser.Layout layout = HmiParser.detectLayout(
-                            latinText, chineseText, knownModelCodes, filter);
-                    finalizeRecognition(scaled, rows, layout, filter, false);
-                })
-                .addOnFailureListener(error -> {
-                    List<HmiParser.Row> rows = HmiParser.parse(latinText, knownModelCodes, filter);
-                    HmiParser.Layout layout = HmiParser.detectLayout(
-                            latinText, knownModelCodes, filter);
-                    finalizeRecognition(scaled, rows, layout, filter, false);
-                });
+        try {
+            TextRecognizer chinese = TextRecognition.getClient(
+                    new ChineseTextRecognizerOptions.Builder().build());
+            chinese.process(InputImage.fromBitmap(scaled, 0))
+                    .addOnSuccessListener(chineseText -> {
+                        List<HmiParser.Row> rows = HmiParser.parse(
+                                latinText, chineseText, knownModelCodes, filter);
+                        HmiParser.Layout layout = HmiParser.detectLayout(
+                                latinText, chineseText, knownModelCodes, filter);
+                        finalizeRecognition(scaled, rows, layout, filter, false);
+                    })
+                    .addOnFailureListener(error -> {
+                        List<HmiParser.Row> rows = HmiParser.parse(
+                                latinText, knownModelCodes, filter);
+                        HmiParser.Layout layout = HmiParser.detectLayout(
+                                latinText, knownModelCodes, filter);
+                        finalizeRecognition(scaled, rows, layout, filter, false);
+                    });
+        } catch (Throwable error) {
+            failRecognition(error);
+        }
     }
 
     private void finalizeRecognition(Bitmap scaled, List<HmiParser.Row> rows,
                                      HmiParser.Layout layout, Rect filter,
                                      boolean enhancedDone) {
+        try {
+            finalizeRecognitionInner(scaled, rows, layout, filter, enhancedDone);
+        } catch (Throwable error) {
+            failRecognition(error);
+        }
+    }
+
+    private void finalizeRecognitionInner(Bitmap scaled, List<HmiParser.Row> rows,
+                                          HmiParser.Layout layout, Rect filter,
+                                          boolean enhancedDone) {
         int nonEmpty = 0;
         for (HmiParser.Row row : rows) {
             if (!row.carNumber.isEmpty()) {

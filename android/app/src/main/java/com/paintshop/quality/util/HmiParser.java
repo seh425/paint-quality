@@ -81,8 +81,9 @@ public final class HmiParser {
         // 否则当框内行数不是5时会整体错位。
         List<Integer> centers = planCenters(inRange, cells, rowFilter, true);
         float spacing = medianGap(centers, inRange);
-        float tolerance = Math.max(10f, Math.min(spacing * 0.45f,
-                Math.max(12f, medianHeight(inRange) * 1.2f)));
+        // 容差必须明显小于行距，否则会把相邻行的车号吸到同一个槽位（跨行）
+        float tolerance = Math.max(8f, Math.min(spacing * 0.4f,
+                Math.max(10f, medianHeight(inRange) * 0.9f)));
 
         int carColumnX = medianCenterX(inRange);
         List<Cell> modelCandidates = new ArrayList<>();
@@ -495,15 +496,17 @@ public final class HmiParser {
         int top = centers.get(0) - half;
         int bottom = centers.get(centers.size() - 1) + half;
         Rect union = new Rect(carLeft, top, carRight, bottom);
+        int carWidth = Math.max(1, carRight - carLeft);
+        // 至少留出1.7倍车号列宽，保证右侧的车型列被框进来（之前右下角车型漏框）
+        int minimumRight = carRight + Math.round(carWidth * 1.7f);
         if (modelColumn != null) {
             int right = 0;
             for (Cell cell : modelColumn.cells) {
                 right = Math.max(right, cell.box.right);
             }
-            union.right = Math.max(union.right, right + rowHeight / 2);
+            union.right = Math.max(minimumRight, right + Math.round(spacing * 0.6f));
         } else {
-            // 车型列没识别到时，按车号列宽度向右扩出约2倍列宽，保证车型列被框进来
-            union.right = carRight + Math.max(rowHeight * 4, (carRight - carLeft) * 2);
+            union.right = Math.max(union.right, minimumRight);
         }
         return union;
     }
