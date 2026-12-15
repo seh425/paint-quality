@@ -11,6 +11,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -51,6 +52,32 @@ public class AdminTemplateController {
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment().filename("quality-check-template.xlsx").build().toString())
                 .body(new ByteArrayResource(content));
+    }
+
+    @GetMapping("/list")
+    public java.util.List<TemplateSummary> list(@CurrentUser InspectorUser user) {
+        return templateService.summaries(user);
+    }
+
+    @GetMapping("/file")
+    public ResponseEntity<Resource> downloadArea(@CurrentUser InspectorUser user,
+                                                 @RequestParam("area") String area) {
+        String target = resolveArea(user, area);
+        byte[] content = templateService.effectiveTemplate(target);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(XLSX_MEDIA_TYPE))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(target + "-template.xlsx", java.nio.charset.StandardCharsets.UTF_8)
+                                .build().toString())
+                .body(new ByteArrayResource(content));
+    }
+
+    @DeleteMapping
+    public ResponseEntity<Void> delete(@CurrentUser InspectorUser user,
+                                       @RequestParam("area") String area) {
+        templateService.delete(resolveArea(user, area));
+        return ResponseEntity.ok().build();
     }
 
     private String resolveArea(InspectorUser user, String requestedArea) {

@@ -297,11 +297,11 @@ public class RecordsActivity extends AppCompatActivity {
                 header.append("  ").append(time.replace("/", " ").trim());
             }
             header.append("  |  ").append(record.lineNumber).append("#线 车位")
-                    .append(record.vehiclePosition)
-                    .append("  |  ").append(statusText);
+                    .append(record.vehiclePosition);
             holder.header.setText(header.toString());
             holder.vehicle.setText("车号：" + value(record.vehicleNumber)
-                    + "    车型：" + value(record.vehicleModel));
+                    + "    车型：" + value(record.vehicleModel)
+                    + "    状态：" + statusText);
             holder.inspector.setText("检查人：" + value(record.inspectorName));
             boolean hasIssue = statusText.toUpperCase(java.util.Locale.ROOT).contains("NOK");
             holder.issue.setVisibility(hasIssue ? View.VISIBLE : View.GONE);

@@ -34,14 +34,16 @@
             <RadioButton android:id="@+id/line1Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1#线" />
             <RadioButton android:id="@+id/line2Button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="16dp" android:text="2#线" />
         </RadioGroup>
-        <Button
+        <com.google.android.material.switchmaterial.SwitchMaterial
             android:id="@+id/doubleCheckButton"
-            style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="8dp"
+            android:layout_height="48dp"
+            android:layout_marginLeft="16dp"
             android:layout_weight="1"
-            android:text="双倍检查：关" />
+            android:gravity="center_vertical"
+            android:text="双倍检查：关"
+            android:textColor="@color/navy"
+            android:textSize="14sp" />
     </LinearLayout>
     <TextView
         android:id="@+id/draftStatusText"
@@ -50,10 +52,12 @@
         android:text="草稿自动保存在本机"
         android:textSize="12sp" />
     <ScrollView
+        android:id="@+id/inspectionScroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="8dp">
+        android:layout_marginTop="8dp"
+        android:clipToPadding="false">
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -64,6 +68,11 @@
                 android:layout_height="wrap_content"
                 android:textSize="23sp"
                 android:textStyle="bold" />
+            <Button
+                android:id="@+id/hmiScanButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="HMI识别" />
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -80,12 +89,6 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="条码批量识别" />
-                <Button
-                    android:id="@+id/hmiScanButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="HMI识别" />
             </LinearLayout>
             <Button
                 android:id="@+id/refreshModelsButton"

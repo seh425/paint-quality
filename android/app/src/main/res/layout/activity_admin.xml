@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fillViewport="true">
@@ -19,247 +20,366 @@
             android:id="@+id/adminRoleText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp" />
-        <LinearLayout
-            android:id="@+id/serverSection"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:visibility="gone">
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="服务器地址（仅一级管理员可修改）"
-                android:textStyle="bold" />
-            <com.google.android.material.textfield.TextInputLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="服务器地址">
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/adminServerAddressInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:inputType="textUri"
-                    android:maxLines="1" />
-            </com.google.android.material.textfield.TextInputLayout>
-            <Button
-                android:id="@+id/saveServerButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="保存服务器地址" />
-        </LinearLayout>
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="我的邮箱（接收检查记录）"
-            android:textStyle="bold" />
-        <com.google.android.material.textfield.TextInputLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="邮箱地址">
-            <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/adminEmailInput"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:inputType="textEmailAddress"
-                android:maxLines="1" />
-        </com.google.android.material.textfield.TextInputLayout>
-        <Button
-            android:id="@+id/saveEmailButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="保存我的邮箱" />
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Excel日期（最近7个有记录日期）"
-            android:textStyle="bold" />
-        <Spinner
-            android:id="@+id/excelDateSpinner"
-            android:layout_width="match_parent"
-            android:layout_height="48dp" />
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="责任区域（导出该区域下全部检查区域）"
-            android:textStyle="bold" />
-        <Spinner
-            android:id="@+id/excelAreaSpinner"
-            android:layout_width="match_parent"
-            android:layout_height="48dp" />
-        <Button
-            android:id="@+id/sendEmailButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="一键发送本责任区域全部检查区域Excel到我的邮箱" />
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:text="检查模板（按检查区域上传）"
-            android:textColor="@color/navy"
-            android:textSize="20sp"
-            android:textStyle="bold" />
-        <Spinner
-            android:id="@+id/templateAreaSpinner"
-            android:layout_width="match_parent"
-            android:layout_height="48dp" />
-        <TextView
-            android:id="@+id/templateAreaText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:visibility="gone" />
-        <Button
-            android:id="@+id/chooseTemplateButton"
+            android:layout_marginBottom="16dp" />
+
+        <!-- 服务器地址 -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/serverCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="选择xlsx模板" />
-        <TextView
-            android:id="@+id/selectedTemplateText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="尚未选择文件" />
-        <Button
-            android:id="@+id/uploadTemplateButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:enabled="false"
-            android:text="上传xlsx模板" />
-        <LinearLayout
-            android:id="@+id/usersSection"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:visibility="gone">
-            <TextView
+            android:layout_marginBottom="12dp"
+            android:visibility="gone"
+            app:cardBackgroundColor="@color/card_server"
+            app:cardCornerRadius="8dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="#B0BEC5">
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
-                android:text="人员管理"
-                android:textColor="@color/navy"
-                android:textSize="20sp"
-                android:textStyle="bold" />
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="注册人员管理"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/usersList"
-                android:layout_width="match_parent"
-                android:layout_height="360dp"
-                android:nestedScrollingEnabled="true" />
-        </LinearLayout>
-        <LinearLayout
-            android:id="@+id/modelsSection"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
-                android:text="车型代码转化"
-                android:textColor="@color/navy"
-                android:textSize="20sp"
-                android:textStyle="bold" />
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="1. PVI车型代码转化"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-            <com.google.android.material.textfield.TextInputLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="新车型代码">
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/newModelCodeInput"
+                android:orientation="vertical"
+                android:padding="12dp">
+                <LinearLayout
+                    android:id="@+id/serverSection"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:inputType="textCapCharacters"
-                    android:maxLines="1" />
-            </com.google.android.material.textfield.TextInputLayout>
-            <com.google.android.material.textfield.TextInputLayout
+                    android:orientation="vertical">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="服务器地址（仅一级管理员可修改）"
+                        android:textColor="@color/navy"
+                        android:textStyle="bold" />
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:hint="服务器地址">
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/adminServerAddressInput"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:inputType="textUri"
+                            android:maxLines="1" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                    <Button
+                        android:id="@+id/saveServerButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="保存服务器地址" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 我的邮箱 -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardBackgroundColor="@color/card_email"
+            app:cardCornerRadius="8dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="#B0BEC5">
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="新车型名称">
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/newModelNameInput"
+                android:orientation="vertical"
+                android:padding="12dp">
+                <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:inputType="text"
-                    android:maxLines="1" />
-            </com.google.android.material.textfield.TextInputLayout>
-            <Button
-                android:id="@+id/addModelButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="添加车型" />
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/modelsList"
-                android:layout_width="match_parent"
-                android:layout_height="260dp"
-                android:nestedScrollingEnabled="true" />
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
-                android:text="2. HMI车型代码转化"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="HMI屏幕车型值转换为PVI车型代码，例如 E2UN→E2UB、98→E2UB" />
-            <com.google.android.material.textfield.TextInputLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:hint="HMI车型值（如98、E2UN）">
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/newHmiValueInput"
+                    android:text="我的邮箱（接收检查记录）"
+                    android:textColor="@color/navy"
+                    android:textStyle="bold" />
+                <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:inputType="textCapCharacters"
-                    android:maxLines="1" />
-            </com.google.android.material.textfield.TextInputLayout>
-            <com.google.android.material.textfield.TextInputLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="目标PVI车型代码（如E2UB）">
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/newHmiPviCodeInput"
+                    android:layout_marginTop="8dp"
+                    android:hint="邮箱地址">
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/adminEmailInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="textEmailAddress"
+                        android:maxLines="1" />
+                </com.google.android.material.textfield.TextInputLayout>
+                <Button
+                    android:id="@+id/saveEmailButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:inputType="textCapCharacters"
-                    android:maxLines="1" />
-            </com.google.android.material.textfield.TextInputLayout>
-            <Button
-                android:id="@+id/addHmiMappingButton"
+                    android:layout_marginTop="4dp"
+                    android:text="保存我的邮箱" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 发送邮箱 -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardBackgroundColor="@color/card_export"
+            app:cardCornerRadius="8dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="#B0BEC5">
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="添加HMI车型转化" />
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/hmiMappingsList"
+                android:orientation="vertical"
+                android:padding="12dp">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Excel日期（最近7个有记录日期）"
+                    android:textColor="@color/navy"
+                    android:textStyle="bold" />
+                <Spinner
+                    android:id="@+id/excelDateSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="4dp" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="责任区域（导出该区域下全部检查区域）"
+                    android:textColor="@color/navy"
+                    android:textStyle="bold" />
+                <Spinner
+                    android:id="@+id/excelAreaSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="4dp" />
+                <Button
+                    android:id="@+id/sendEmailButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="一键发送本责任区域全部检查区域Excel到我的邮箱" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 检查模板 -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardBackgroundColor="@color/card_template"
+            app:cardCornerRadius="8dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="#B0BEC5">
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="260dp"
-                android:nestedScrollingEnabled="true" />
-        </LinearLayout>
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="检查模板（按检查区域上传）"
+                    android:textColor="@color/navy"
+                    android:textStyle="bold" />
+                <Spinner
+                    android:id="@+id/templateAreaSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="4dp" />
+                <TextView
+                    android:id="@+id/templateAreaText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:visibility="gone" />
+                <Button
+                    android:id="@+id/chooseTemplateButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="选择xlsx模板" />
+                <TextView
+                    android:id="@+id/selectedTemplateText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="尚未选择文件" />
+                <Button
+                    android:id="@+id/uploadTemplateButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:enabled="false"
+                    android:text="上传xlsx模板" />
+                <Button
+                    android:id="@+id/editTemplatesButton"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="编辑模板（删除 / 打开修改）" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 人员管理 -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/usersCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:visibility="gone"
+            app:cardBackgroundColor="@color/card_users"
+            app:cardCornerRadius="8dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="#B0BEC5">
+            <LinearLayout
+                android:id="@+id/usersSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="人员管理"
+                    android:textColor="@color/navy"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="注册人员管理"
+                    android:textColor="@color/navy"
+                    android:textStyle="bold" />
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/usersList"
+                    android:layout_width="match_parent"
+                    android:layout_height="360dp"
+                    android:layout_marginTop="8dp"
+                    android:nestedScrollingEnabled="true" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 车型代码转化 -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardBackgroundColor="@color/card_models"
+            app:cardCornerRadius="8dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="#B0BEC5">
+            <LinearLayout
+                android:id="@+id/modelsSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="车型代码转化"
+                    android:textColor="@color/navy"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="1. PVI车型代码转化"
+                    android:textColor="@color/navy"
+                    android:textStyle="bold" />
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="新车型代码">
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/newModelCodeInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="textCapCharacters"
+                        android:maxLines="1" />
+                </com.google.android.material.textfield.TextInputLayout>
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="新车型名称">
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/newModelNameInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="text"
+                        android:maxLines="1" />
+                </com.google.android.material.textfield.TextInputLayout>
+                <Button
+                    android:id="@+id/addModelButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="添加车型" />
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/modelsList"
+                    android:layout_width="match_parent"
+                    android:layout_height="260dp"
+                    android:layout_marginTop="8dp"
+                    android:nestedScrollingEnabled="true" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="2. HMI车型代码转化"
+                    android:textColor="@color/navy"
+                    android:textStyle="bold" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="HMI屏幕车型值转换为PVI车型代码，例如 E2UN→E2UB、98→E2UB" />
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="HMI车型值（如98、E2UN）">
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/newHmiValueInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="textCapCharacters"
+                        android:maxLines="1" />
+                </com.google.android.material.textfield.TextInputLayout>
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="目标PVI车型代码（如E2UB）">
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/newHmiPviCodeInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="textCapCharacters"
+                        android:maxLines="1" />
+                </com.google.android.material.textfield.TextInputLayout>
+                <Button
+                    android:id="@+id/addHmiMappingButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="添加HMI车型转化" />
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/hmiMappingsList"
+                    android:layout_width="match_parent"
+                    android:layout_height="260dp"
+                    android:layout_marginTop="8dp"
+                    android:nestedScrollingEnabled="true" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
         <Button
             android:id="@+id/adminBackButton"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="8dp"
             android:layout_marginBottom="16dp"
             android:text="返回" />
     </LinearLayout>

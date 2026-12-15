@@ -2,6 +2,8 @@ package com.example.paintquality.excel;
 
 import com.example.paintquality.AppProperties;
 import com.example.paintquality.common.ApiException;
+import com.example.paintquality.user.InspectorUser;
+import com.example.paintquality.user.Role;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
@@ -95,6 +97,39 @@ public class TemplateService {
     @Transactional(readOnly = true)
     public boolean hasTemplate(String area) {
         return area != null && templateRepository.findByArea(area.trim()).isPresent();
+    }
+
+    public List<String> allowedAreas(InspectorUser user) {
+        if (user != null && user.getRole() == Role.SECONDARY_ADMIN) {
+            List<String> allowed = AreaCatalog.checkAreas(user.getArea());
+            if (!allowed.isEmpty()) {
+                return allowed;
+            }
+            String own = user.getCheckArea();
+            return isSupportedArea(own) ? List.of(own.trim()) : List.of();
+        }
+        return AREAS;
+    }
+
+    @Transactional(readOnly = true)
+    public List<TemplateSummary> summaries(InspectorUser user) {
+        java.util.Map<String, AreaTemplate> uploaded = new java.util.HashMap<>();
+        for (AreaTemplate template : templateRepository.findAll()) {
+            uploaded.put(template.getArea(), template);
+        }
+        List<TemplateSummary> result = new ArrayList<>();
+        for (String area : allowedAreas(user)) {
+            AreaTemplate template = uploaded.get(area);
+            String updatedAt = template == null || template.getUpdatedAt() == null
+                    ? "" : template.getUpdatedAt().toString();
+            result.add(new TemplateSummary(area, template != null, updatedAt));
+        }
+        return result;
+    }
+
+    @Transactional
+    public void delete(String area) {
+        templateRepository.findByArea(requireSupportedArea(area)).ifPresent(templateRepository::delete);
     }
 
     public byte[] effectiveTemplate(String area) {

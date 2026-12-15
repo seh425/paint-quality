@@ -17,7 +17,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="选择HMI屏幕照片，拖动选择框只框住 5 辆车的车号和车型两列，再点识别。"
+        android:text="拍照或从相册导入HMI屏幕照片，四个角都可拖动缩放选择框。只框住 5 辆车的车号和车型两列，再点识别。"
         android:textSize="12sp" />
 
     <FrameLayout
@@ -45,7 +45,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
-        android:text="请先选择HMI照片"
+        android:text="请先拍照或导入HMI照片"
         android:textSize="12sp" />
 
     <LinearLayout
@@ -55,28 +55,36 @@
         android:orientation="horizontal">
 
         <Button
+            android:id="@+id/captureHmiButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="拍照识别" />
+
+        <Button
             android:id="@+id/chooseHmiImageButton"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="选择照片" />
-
-        <Button
-            android:id="@+id/recognizeHmiButton"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
             android:layout_marginLeft="8dp"
             android:layout_weight="1"
-            android:enabled="false"
-            android:text="识别" />
+            android:text="相册导入" />
     </LinearLayout>
+
+    <Button
+        android:id="@+id/recognizeHmiButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:enabled="false"
+        android:text="识别" />
 
     <Button
         android:id="@+id/applyHmiButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
+        android:layout_marginBottom="20dp"
         android:enabled="false"
         android:text="填入5辆车" />
 </LinearLayout>

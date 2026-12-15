@@ -17,10 +17,12 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import com.google.android.material.switchmaterial.SwitchMaterial;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputLayout;
 import com.paintshop.quality.R;
@@ -65,7 +67,7 @@ public class InspectionActivity extends AppCompatActivity {
     private RadioGroup lineGroup;
     private RadioButton line1Button;
     private RadioButton line2Button;
-    private Button doubleCheckButton;
+    private SwitchMaterial doubleCheckButton;
     private EditText vehicleNumberInput;
     private MaterialAutoCompleteTextView modelNameDropdown;
     private TextInputLayout modelNameLayout;
@@ -142,7 +144,9 @@ public class InspectionActivity extends AppCompatActivity {
         View content = findViewById(android.R.id.content);
         ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            view.setPadding(bars.left, bars.top, bars.right,
+                    Math.max(bars.bottom, ime.bottom));
             return insets;
         });
     }
@@ -173,6 +177,13 @@ public class InspectionActivity extends AppCompatActivity {
         modelNameLayout = findViewById(R.id.modelNameLayout);
         issueNoteInput = findViewById(R.id.issueNoteInput);
         issueNoteLayout = findViewById(R.id.issueNoteLayout);
+        android.widget.ScrollView inspectionScroll = findViewById(R.id.inspectionScroll);
+        issueNoteInput.setOnFocusChangeListener((view, hasFocus) -> {
+            if (hasFocus) {
+                inspectionScroll.postDelayed(() ->
+                        inspectionScroll.smoothScrollTo(0, view.getTop()), 250);
+            }
+        });
         statusGroup = findViewById(R.id.statusGroup);
         statusNaButton = findViewById(R.id.statusNaButton);
         statusNokButton = findViewById(R.id.statusNokButton);
@@ -225,17 +236,32 @@ public class InspectionActivity extends AppCompatActivity {
                 saveCurrentVehicle();
             }
         });
-        doubleCheckButton.setOnClickListener(view -> {
-            if (uploading) {
+        doubleCheckButton.setOnCheckedChangeListener((button, checked) -> {
+            if (binding || uploading) {
                 return;
             }
-            draft.doubleCheck = !draft.doubleCheck;
+            draft.doubleCheck = checked;
+            draftStore.setDoubleCheckEnabled(userKey, workDate, roundNumber,
+                    draft.lineNumber, checked);
             draftStore.save(userKey, draft);
             updateDoubleCheckView();
         });
         hmiScanButton.setOnClickListener(view -> {
             if (!uploading) {
-                hmiScanLauncher.launch(new Intent(this, HmiScanActivity.class));
+                Intent intent = new Intent(this, HmiScanActivity.class);
+                ArrayList<String> codes = new ArrayList<>();
+                for (VehicleModel model : models) {
+                    if (model.active && model.code != null) {
+                        codes.add(model.code);
+                    }
+                }
+                for (HmiModelMapping mapping : hmiMappings) {
+                    if (mapping.hmiValue != null) {
+                        codes.add(mapping.hmiValue);
+                    }
+                }
+                intent.putStringArrayListExtra(HmiScanActivity.EXTRA_MODEL_CODES, codes);
+                hmiScanLauncher.launch(intent);
             }
         });
         previousButton.setOnClickListener(view -> {
@@ -284,7 +310,11 @@ public class InspectionActivity extends AppCompatActivity {
             intent.putStringArrayListExtra(ScanActivity.EXTRA_MODEL_CODES, codes);
             batchScanLauncher.launch(intent);
         });
-        refreshModelsButton.setOnClickListener(view -> loadModels(true));
+        refreshModelsButton.setOnClickListener(view -> {
+            loadModels(true);
+            loadHmiMappings();
+            Toast.makeText(this, "正在刷新车型列表和HMI转化…", Toast.LENGTH_SHORT).show();
+        });
     }
 
     private String roundTitle(int round) {
@@ -297,6 +327,7 @@ public class InspectionActivity extends AppCompatActivity {
     private void loadDraft(int line) {
         InspectionDraft saved = draftStore.load(userKey, workDate, roundNumber, line);
         draft = saved == null ? InspectionDraft.empty(workDate, roundNumber, line) : saved;
+        draft.doubleCheck = draftStore.isDoubleCheckEnabled(userKey, workDate, roundNumber, line);
         currentIndex = Math.max(0, Math.min(4, draft.currentIndex));
         for (int i = 0; i < 5; i++) {
             DraftVehicle vehicle = draft.vehicles.get(i);
@@ -320,8 +351,26 @@ public class InspectionActivity extends AppCompatActivity {
         if (doubleCheckButton == null || draft == null) {
             return;
         }
+        if (doubleCheckButton.isChecked() != draft.doubleCheck) {
+            boolean wasBinding = binding;
+            binding = true;
+            doubleCheckButton.setChecked(draft.doubleCheck);
+            binding = wasBinding;
+        }
         doubleCheckButton.setText(draft.doubleCheck ? "双倍检查：开" : "双倍检查：关");
         doubleCheckButton.setEnabled(!uploading);
+        doubleCheckButton.setTextColor(ContextCompat.getColor(this,
+                draft.doubleCheck ? R.color.ok_green : R.color.navy));
+        if (draft.doubleCheck) {
+            int green = ContextCompat.getColor(this, R.color.ok_green);
+            doubleCheckButton.setThumbTintList(
+                    android.content.res.ColorStateList.valueOf(green));
+            doubleCheckButton.setTrackTintList(
+                    android.content.res.ColorStateList.valueOf(0x661B5E20));
+        } else {
+            doubleCheckButton.setThumbTintList(null);
+            doubleCheckButton.setTrackTintList(null);
+        }
         if (!uploading) {
             nextButton.setText(currentIndex == 4
                     ? (draft.doubleCheck ? "确认追加（双倍）" : "确认上传") : "下一辆");

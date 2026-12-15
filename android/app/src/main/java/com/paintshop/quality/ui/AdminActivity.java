@@ -101,8 +101,9 @@ public class AdminActivity extends AppCompatActivity {
         newHmiPviCodeInput = findViewById(R.id.newHmiPviCodeInput);
         findViewById(R.id.modelsSection).setVisibility(View.VISIBLE);
         if (currentUser.isPrimaryAdmin()) {
-            findViewById(R.id.usersSection).setVisibility(View.VISIBLE);
+            findViewById(R.id.serverCard).setVisibility(View.VISIBLE);
         }
+        findViewById(R.id.usersCard).setVisibility(View.VISIBLE);
         setupDates();
         setupExcelArea();
         setupLists();
@@ -123,13 +124,10 @@ public class AdminActivity extends AppCompatActivity {
     }
 
     private void setupServerAddress() {
-        View section = findViewById(R.id.serverSection);
         EditText serverInput = findViewById(R.id.adminServerAddressInput);
         if (!currentUser.isPrimaryAdmin()) {
-            section.setVisibility(View.GONE);
             return;
         }
-        section.setVisibility(View.VISIBLE);
         serverInput.setText(sessionManager.getBaseUrl());
         findViewById(R.id.saveServerButton).setOnClickListener(view -> {
             String value = serverInput.getText().toString().trim();
@@ -298,6 +296,8 @@ public class AdminActivity extends AppCompatActivity {
         findViewById(R.id.chooseTemplateButton).setOnClickListener(view -> templateLauncher.launch(
                 new String[]{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
         uploadTemplateButton.setOnClickListener(view -> uploadTemplate());
+        findViewById(R.id.editTemplatesButton).setOnClickListener(view ->
+                startActivity(new Intent(this, TemplateEditActivity.class)));
     }
 
     private void saveEmail() {
@@ -359,7 +359,13 @@ public class AdminActivity extends AppCompatActivity {
     private void downloadAt(List<String> areas, int index, String email, Button button) {
         if (index >= areas.size()) {
             button.setEnabled(true);
-            openMailClient(new ArrayList<>(pendingShareFiles), email);
+            java.io.File zip = zipPendingFiles();
+            if (zip == null) {
+                deletePendingShareFiles();
+                showLongError("压缩失败", "无法生成压缩包，请重试");
+                return;
+            }
+            openMailClient(zip, email, areas.size());
             return;
         }
         String area = areas.get(index);
@@ -382,31 +388,52 @@ public class AdminActivity extends AppCompatActivity {
         });
     }
 
-    private void openMailClient(List<java.io.File> files, String email) {
-        try {
-            if (files.isEmpty()) {
-                throw new IllegalStateException("没有可发送的附件");
-            }
-            ArrayList<Uri> uris = new ArrayList<>();
-            ClipData clipData = null;
-            for (java.io.File file : files) {
-                Uri uri = FileProvider.getUriForFile(this,
-                        getPackageName() + ".fileprovider", file);
-                uris.add(uri);
-                if (clipData == null) {
-                    clipData = ClipData.newRawUri("excel", uri);
-                } else {
-                    clipData.addItem(new ClipData.Item(uri));
+    private java.io.File zipPendingFiles() {
+        java.io.File dir = new java.io.File(getCacheDir(), "email");
+        if (!dir.exists() && !dir.mkdirs()) {
+            return null;
+        }
+        java.io.File zip = new java.io.File(dir, "质量检查记录-" + selectedDate + ".zip");
+        if (zip.exists() && !zip.delete()) {
+            return null;
+        }
+        byte[] buffer = new byte[8192];
+        try (java.util.zip.ZipOutputStream output =
+                     new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(zip))) {
+            for (java.io.File file : new ArrayList<>(pendingShareFiles)) {
+                if (file == null || !file.exists()) {
+                    continue;
                 }
+                output.putNextEntry(new java.util.zip.ZipEntry(file.getName()));
+                try (java.io.FileInputStream input = new java.io.FileInputStream(file)) {
+                    int read;
+                    while ((read = input.read(buffer)) != -1) {
+                        output.write(buffer, 0, read);
+                    }
+                }
+                output.closeEntry();
             }
-            Intent base = new Intent(Intent.ACTION_SEND_MULTIPLE);
-            base.setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-            base.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+        } catch (Exception error) {
+            //noinspection ResultOfMethodCallIgnored
+            zip.delete();
+            return null;
+        }
+        pendingShareFiles.add(zip);
+        return zip;
+    }
+
+    private void openMailClient(java.io.File zip, String email, int areaCount) {
+        try {
+            Uri uri = FileProvider.getUriForFile(this,
+                    getPackageName() + ".fileprovider", zip);
+            Intent base = new Intent(Intent.ACTION_SEND);
+            base.setType("application/zip");
+            base.putExtra(Intent.EXTRA_STREAM, uri);
             base.putExtra(Intent.EXTRA_EMAIL, new String[]{email});
             base.putExtra(Intent.EXTRA_SUBJECT, "质量检查记录 " + selectedDate);
             base.putExtra(Intent.EXTRA_TEXT, "附件为 " + selectedDate
-                    + " 质量检查记录（共" + files.size() + "个检查区域），请查收。");
-            base.setClipData(clipData);
+                    + " 质量检查记录压缩包（共" + areaCount + "个检查区域），请查收。");
+            base.setClipData(ClipData.newRawUri("zip", uri));
             base.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             copyRecipient(email);
             shareInFlight = true;
@@ -589,9 +616,16 @@ public class AdminActivity extends AppCompatActivity {
         EditText newPasswordInput = view.findViewById(R.id.editNewPasswordInput);
         EditText confirmPasswordInput = view.findViewById(R.id.editConfirmPasswordInput);
         boolean editingSelf = original.id == currentUser.id;
+        boolean secondary = !currentUser.isPrimaryAdmin();
+        if (secondary && !editingSelf && !"USER".equals(original.role)) {
+            Toast.makeText(this, "二级管理员只能管理普通用户或修改自己的密码",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         passwordSection.setVisibility(editingSelf ? View.VISIBLE : View.GONE);
         nameInput.setText(nullToEmpty(original.inspectorName));
         enabledCheck.setChecked(original.enabled);
+        enabledCheck.setEnabled(!editingSelf);
         boolean canSetRole = currentUser.isPrimaryAdmin();
         roleSpinner.setVisibility(canSetRole ? View.VISIBLE : View.GONE);
         roleLabel.setVisibility(canSetRole ? View.VISIBLE : View.GONE);
@@ -619,7 +653,8 @@ public class AdminActivity extends AppCompatActivity {
                 .create();
         dialog.setOnShowListener(ignored -> {
             Button deleteButton = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
-            boolean deletable = !original.isPrimaryAdmin() && original.id != currentUser.id;
+            boolean deletable = !secondary && !original.isPrimaryAdmin()
+                    && original.id != currentUser.id;
             deleteButton.setVisibility(deletable ? View.VISIBLE : View.GONE);
             deleteButton.setOnClickListener(view1 -> confirmDeleteUser(original, dialog));
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)

@@ -368,6 +368,64 @@ public class ApiClient {
         enqueue(builder.build(), Void.class, callback);
     }
 
+    public void listTemplates(Callback<List<com.paintshop.quality.model.TemplateSummary>> callback) {
+        request("GET", "/api/admin/template/list", null,
+                new TypeToken<List<com.paintshop.quality.model.TemplateSummary>>() { }.getType(),
+                callback);
+    }
+
+    public void deleteTemplate(String area, Callback<Void> callback) {
+        request("DELETE", "/api/admin/template?area=" + Uri.encode(area), null,
+                Void.class, callback);
+    }
+
+    public void downloadTemplateToFile(String area, java.io.File target,
+                                       Callback<java.io.File> callback) {
+        String path = "/api/admin/template/file?area=" + Uri.encode(area);
+        Request.Builder builder = new Request.Builder().url(url(path));
+        String token = session.getToken();
+        if (token != null && !token.isEmpty()) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        client.newCall(builder.build()).enqueue(new okhttp3.Callback() {
+            @Override
+            public void onFailure(Call call, IOException error) {
+                mainHandler.post(() -> callback.onError("无法连接服务器：" + error.getMessage()));
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) {
+                try (Response closable = response) {
+                    if (!response.isSuccessful()) {
+                        String body = response.body() == null ? "" : response.body().string();
+                        mainHandler.post(() -> callback.onError(serverMessage(body, response.code())));
+                        return;
+                    }
+                    if (response.body() == null) {
+                        mainHandler.post(() -> callback.onError("服务器未返回文件"));
+                        return;
+                    }
+                    java.io.File parent = target.getParentFile();
+                    if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                        mainHandler.post(() -> callback.onError("无法创建临时目录"));
+                        return;
+                    }
+                    try (InputStream input = response.body().byteStream();
+                         java.io.OutputStream output = new java.io.FileOutputStream(target)) {
+                        byte[] buffer = new byte[8192];
+                        int read;
+                        while ((read = input.read(buffer)) != -1) {
+                            output.write(buffer, 0, read);
+                        }
+                    }
+                    mainHandler.post(() -> callback.onSuccess(target));
+                } catch (IOException error) {
+                    mainHandler.post(() -> callback.onError("保存模板失败：" + error.getMessage()));
+                }
+            }
+        });
+    }
+
     public void downloadExcelToFile(String date, java.io.File target,
                                     Callback<java.io.File> callback) {
         downloadExcelToFile(date, null, target, callback);

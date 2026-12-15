@@ -42,4 +42,22 @@ public class DraftStore {
     public synchronized void clear(String userKey, String date, int round, int line) {
         preferences.edit().remove(key(userKey, date, round, line)).apply();
     }
+
+    /**
+     * Double-check is kept outside the draft so it survives a successful
+     * upload and is still enabled when the inspector re-enters the same round
+     * to append the second batch.
+     */
+    public synchronized boolean isDoubleCheckEnabled(String userKey, String date, int round, int line) {
+        return preferences.getBoolean(doubleKey(userKey, date, round, line), false);
+    }
+
+    public synchronized void setDoubleCheckEnabled(String userKey, String date, int round,
+                                                   int line, boolean enabled) {
+        preferences.edit().putBoolean(doubleKey(userKey, date, round, line), enabled).apply();
+    }
+
+    private String doubleKey(String userKey, String date, int round, int line) {
+        return key(userKey, date, round, line) + "|double";
+    }
 }

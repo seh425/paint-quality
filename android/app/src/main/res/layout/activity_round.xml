@@ -26,34 +26,44 @@
             android:text="@string/logout" />
     </LinearLayout>
     <ScrollView
+        android:id="@+id/roundsScroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:fadeScrollbars="false"
+        android:scrollbarStyle="insideInset"
+        android:scrollbars="vertical">
         <LinearLayout
+            android:id="@+id/roundsContent"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingLeft="16dp"
             android:paddingRight="16dp"
-            android:paddingBottom="20dp">
+            android:paddingBottom="32dp">
             <TextView
                 android:id="@+id/userSummaryText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textSize="16sp" />
+                android:textColor="@color/navy"
+                android:textSize="14sp"
+                android:textStyle="bold" />
             <TextView
                 android:id="@+id/workDateText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="4dp"
                 android:layout_marginBottom="12dp"
+                android:textColor="@color/navy"
+                android:textSize="14sp"
                 android:textStyle="bold" />
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="责任区域"
                 android:textColor="@color/navy"
-                android:textSize="13sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
             <Spinner
                 android:id="@+id/areaSpinner"
@@ -65,7 +75,7 @@
                 android:layout_height="wrap_content"
                 android:text="检查区域"
                 android:textColor="@color/navy"
-                android:textSize="13sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
             <Spinner
                 android:id="@+id/checkAreaSpinner"
@@ -101,18 +111,18 @@
                 android:textColor="@color/navy"
                 android:textSize="18sp"
                 android:textStyle="bold" />
-            <LinearLayout
-                android:id="@+id/roundsContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical" />
             <Button
                 android:id="@+id/refreshRoundsButton"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginBottom="12dp"
                 android:text="刷新检查轮次" />
+            <LinearLayout
+                android:id="@+id/roundsContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

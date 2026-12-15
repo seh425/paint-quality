@@ -12,13 +12,17 @@ import android.view.View;
 import androidx.annotation.Nullable;
 
 /**
- * A simple crop selector: drag inside to move, drag the bottom-right handle to resize.
+ * Crop selector: drag inside to move; drag any of the four corner handles to
+ * resize.
  */
 public class CropOverlayView extends View {
 
     private static final int MODE_NONE = 0;
     private static final int MODE_MOVE = 1;
-    private static final int MODE_RESIZE = 2;
+    private static final int MODE_RESIZE_TL = 2;
+    private static final int MODE_RESIZE_TR = 3;
+    private static final int MODE_RESIZE_BL = 4;
+    private static final int MODE_RESIZE_BR = 5;
 
     private final Paint dimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -30,6 +34,7 @@ public class CropOverlayView extends View {
     private float lastY;
     private int mode = MODE_NONE;
     private float handleRadius;
+    private boolean userAdjusted;
 
     public CropOverlayView(Context context) {
         this(context, null);
@@ -46,20 +51,31 @@ public class CropOverlayView extends View {
         gridPaint.setStrokeWidth(dp(1));
         handlePaint.setColor(Color.WHITE);
         handlePaint.setStyle(Paint.Style.FILL);
-        handleRadius = dp(10);
+        handleRadius = dp(11);
     }
 
     public void setImageRect(RectF rect) {
         imageRect.set(rect);
+        userAdjusted = false;
         if (cropRect.isEmpty()) {
-            float insetX = rect.width() * 0.06f;
-            float insetY = rect.height() * 0.18f;
+            float insetX = rect.width() * 0.04f;
+            float insetY = rect.height() * 0.08f;
             cropRect.set(rect.left + insetX, rect.top + insetY,
                     rect.right - insetX, rect.bottom - insetY);
         } else {
             clampCrop();
         }
         invalidate();
+    }
+
+    public void setCropRect(RectF rect) {
+        cropRect.set(rect);
+        clampCrop();
+        invalidate();
+    }
+
+    public boolean hasUserAdjusted() {
+        return userAdjusted;
     }
 
     public RectF getCropRect() {
@@ -95,8 +111,10 @@ public class CropOverlayView extends View {
         canvas.drawLine(cropRect.left, cropRect.top + cropRect.height() * 2f / 3f,
                 cropRect.right, cropRect.top + cropRect.height() * 2f / 3f, gridPaint);
 
+        canvas.drawCircle(cropRect.left, cropRect.top, handleRadius, handlePaint);
+        canvas.drawCircle(cropRect.right, cropRect.top, handleRadius, handlePaint);
+        canvas.drawCircle(cropRect.left, cropRect.bottom, handleRadius, handlePaint);
         canvas.drawCircle(cropRect.right, cropRect.bottom, handleRadius, handlePaint);
-        canvas.drawCircle(cropRect.left, cropRect.top, handleRadius * 0.6f, handlePaint);
     }
 
     @Override
@@ -108,13 +126,7 @@ public class CropOverlayView extends View {
         float y = event.getY();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                if (distance(x, y, cropRect.right, cropRect.bottom) <= handleRadius * 2.5f) {
-                    mode = MODE_RESIZE;
-                } else if (cropRect.contains(x, y)) {
-                    mode = MODE_MOVE;
-                } else {
-                    mode = MODE_NONE;
-                }
+                mode = hitTest(x, y);
                 lastX = x;
                 lastY = y;
                 return mode != MODE_NONE;
@@ -122,14 +134,14 @@ public class CropOverlayView extends View {
                 if (mode == MODE_NONE) {
                     return false;
                 }
+                userAdjusted = true;
                 float dx = x - lastX;
                 float dy = y - lastY;
                 if (mode == MODE_MOVE) {
                     cropRect.offset(dx, dy);
                     clampCrop();
                 } else {
-                    cropRect.right = Math.max(cropRect.left + dp(80), Math.min(imageRect.right, x));
-                    cropRect.bottom = Math.max(cropRect.top + dp(60), Math.min(imageRect.bottom, y));
+                    resize(mode, x, y);
                 }
                 lastX = x;
                 lastY = y;
@@ -142,6 +154,56 @@ public class CropOverlayView extends View {
             default:
                 return false;
         }
+    }
+
+    private int hitTest(float x, float y) {
+        float hit = handleRadius * 2.5f;
+        if (distance(x, y, cropRect.left, cropRect.top) <= hit) {
+            return MODE_RESIZE_TL;
+        }
+        if (distance(x, y, cropRect.right, cropRect.top) <= hit) {
+            return MODE_RESIZE_TR;
+        }
+        if (distance(x, y, cropRect.left, cropRect.bottom) <= hit) {
+            return MODE_RESIZE_BL;
+        }
+        if (distance(x, y, cropRect.right, cropRect.bottom) <= hit) {
+            return MODE_RESIZE_BR;
+        }
+        if (cropRect.contains(x, y)) {
+            return MODE_MOVE;
+        }
+        return MODE_NONE;
+    }
+
+    private void resize(int mode, float x, float y) {
+        float minWidth = dp(48);
+        float minHeight = dp(30);
+        float left = cropRect.left;
+        float top = cropRect.top;
+        float right = cropRect.right;
+        float bottom = cropRect.bottom;
+        switch (mode) {
+            case MODE_RESIZE_TL:
+                left = Math.min(right - minWidth, Math.max(imageRect.left, x));
+                top = Math.min(bottom - minHeight, Math.max(imageRect.top, y));
+                break;
+            case MODE_RESIZE_TR:
+                right = Math.max(left + minWidth, Math.min(imageRect.right, x));
+                top = Math.min(bottom - minHeight, Math.max(imageRect.top, y));
+                break;
+            case MODE_RESIZE_BL:
+                left = Math.min(right - minWidth, Math.max(imageRect.left, x));
+                bottom = Math.max(top + minHeight, Math.min(imageRect.bottom, y));
+                break;
+            case MODE_RESIZE_BR:
+                right = Math.max(left + minWidth, Math.min(imageRect.right, x));
+                bottom = Math.max(top + minHeight, Math.min(imageRect.bottom, y));
+                break;
+            default:
+                break;
+        }
+        cropRect.set(left, top, right, bottom);
     }
 
     private void clampCrop() {

@@ -12,7 +12,12 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.paintshop.quality.R;
 import com.paintshop.quality.data.ApiClient;
@@ -39,7 +44,6 @@ public class RoundActivity extends AppCompatActivity {
     private Button logoutButton;
     private String today;
     private boolean suppressAreaCallbacks;
-    private boolean areasSaved;
     private boolean saveInFlight;
     private String savingArea = "";
     private String savingCheckArea = "";
@@ -53,6 +57,7 @@ public class RoundActivity extends AppCompatActivity {
             return;
         }
         setContentView(R.layout.activity_round);
+        applyWindowInsets();
         userSummary = findViewById(R.id.userSummaryText);
         workDate = findViewById(R.id.workDateText);
         roundsHint = findViewById(R.id.roundsHint);
@@ -67,15 +72,40 @@ public class RoundActivity extends AppCompatActivity {
         updateUser(sessionManager.getUser());
         setupAreaSpinners();
 
+        String initialCheckArea = selectedCheckArea();
+        if (initialCheckArea.isEmpty()) {
+            roundsHint.setText("请先选择责任区域和检查区域");
+        } else {
+            loadRounds(initialCheckArea);
+        }
         findViewById(R.id.sharedRecordsButton).setOnClickListener(view ->
                 startActivity(new Intent(this, RecordsActivity.class)));
         findViewById(R.id.refreshRoundsButton).setOnClickListener(view -> {
-            areasSaved = false;
-            saveAreasAndLoadRounds();
+            String checkArea = selectedCheckArea();
+            if (checkArea.isEmpty()) {
+                roundsHint.setText("请先选择责任区域和检查区域");
+                return;
+            }
+            loadRounds(checkArea);
         });
         adminButton.setOnClickListener(view -> startActivity(new Intent(this, AdminActivity.class)));
         logoutButton.setOnClickListener(view -> logout());
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                showExitDialog();
+            }
+        });
         validateSession();
+    }
+
+    private void showExitDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("退出登录")
+                .setMessage("确定要退出当前账号吗？")
+                .setPositiveButton("退出登录", (dialog, which) -> logout())
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     @Override
@@ -86,11 +116,16 @@ public class RoundActivity extends AppCompatActivity {
         }
         today = LocalDate.now().toString();
         workDate.setText("检查日期：" + today);
-        if (areasSaved) {
-            loadRounds(selectedCheckArea());
-        } else {
-            saveAreasAndLoadRounds();
-        }
+    }
+
+    private void applyWindowInsets() {
+        View content = findViewById(android.R.id.content);
+        ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(content);
     }
 
     private void setupAreaSpinners() {
@@ -128,7 +163,6 @@ public class RoundActivity extends AppCompatActivity {
                 String area = selectedArea();
                 sessionManager.saveLastArea(area);
                 populateCheckAreas(area, "");
-                areasSaved = false;
                 saveAreasAndLoadRounds();
             }
 
@@ -143,7 +177,6 @@ public class RoundActivity extends AppCompatActivity {
                     return;
                 }
                 sessionManager.saveLastCheckArea(selectedCheckArea());
-                areasSaved = false;
                 saveAreasAndLoadRounds();
             }
 
@@ -188,7 +221,6 @@ public class RoundActivity extends AppCompatActivity {
             return;
         }
         if (saveInFlight) {
-            areasSaved = false;
             return;
         }
         saveInFlight = true;
@@ -200,11 +232,9 @@ public class RoundActivity extends AppCompatActivity {
             public void onSuccess(User user) {
                 saveInFlight = false;
                 if (!area.equals(selectedArea()) || !checkArea.equals(selectedCheckArea())) {
-                    areasSaved = false;
                     saveAreasAndLoadRounds();
                     return;
                 }
-                areasSaved = true;
                 sessionManager.saveLastArea(area);
                 sessionManager.saveLastCheckArea(checkArea);
                 if (user != null) {
@@ -218,7 +248,6 @@ public class RoundActivity extends AppCompatActivity {
             @Override
             public void onError(String message) {
                 saveInFlight = false;
-                areasSaved = false;
                 areasStatus.setText("区域保存失败，请检查网络后重试");
                 roundsContainer.removeAllViews();
                 roundsHint.setText("区域保存失败：" + message);
