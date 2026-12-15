@@ -176,10 +176,11 @@ public class TemplateService {
             if (!(workbook instanceof XSSFWorkbook)) {
                 throw ApiException.badRequest("上传文件不是有效的xlsx模板");
             }
-            Sheet sheet = workbook.getSheet(SHEET_NAME);
-            if (sheet == null) {
-                throw ApiException.badRequest("xlsx模板必须包含5X5X5工作表");
+            if (workbook.getNumberOfSheets() == 0) {
+                throw ApiException.badRequest("xlsx模板没有工作表");
             }
+            // 只识别第一张工作表，不再要求工作表名为 5X5X5
+            Sheet sheet = workbook.getSheetAt(0);
             int headerRow = -1;
             int sequenceColumn = -1;
             int timeAreaColumn = -1;

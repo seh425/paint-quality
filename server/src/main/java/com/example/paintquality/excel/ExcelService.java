@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -52,6 +53,11 @@ public class ExcelService {
     private static final int LEGACY_INSPECTOR_COLUMN = 11;
     private static final int LEGACY_DATE_ROW = 3;
     private static final int LEGACY_DATE_COLUMN = 1;
+
+    /** 形如 7:00-9:00 的时间区间，用于识别每轮检查的起始行 */
+    private static final Pattern TIME_RANGE = Pattern.compile("\\d{1,2}:\\d{2}");
+    /** 形如 第一次/第一轮 的轮次标签 */
+    private static final Pattern ROUND_LABEL = Pattern.compile("第[一二三四五1-5](次|轮)");
 
     private final QualityRecordService recordService;
     private final TemplateService templateService;
@@ -81,12 +87,9 @@ public class ExcelService {
             temporary = Files.createTempFile(exportDirectory, workDate + "-", ".xlsx");
             try (InputStream input = new ByteArrayInputStream(templateService.effectiveTemplate(area));
                  Workbook workbook = WorkbookFactory.create(input)) {
-                Sheet sheet = workbook.getSheet(TemplateService.SHEET_NAME);
+                Sheet sheet = workbook.getNumberOfSheets() > 0 ? workbook.getSheetAt(0) : null;
                 if (sheet == null) {
-                    sheet = workbook.getNumberOfSheets() > 0 ? workbook.getSheetAt(0) : null;
-                }
-                if (sheet == null) {
-                    throw ApiException.badRequest("当前模板缺少5X5X5工作表");
+                    throw ApiException.badRequest("当前模板缺少工作表");
                 }
                 Layout layout = Layout.detect(sheet);
                 clearEntryCells(sheet, layout);
@@ -291,103 +294,137 @@ public class ExcelService {
         static Layout detect(Sheet sheet) {
             DataFormatter formatter = new DataFormatter();
             int lastRow = sheet.getLastRowNum();
-            int headerScanEnd = Math.min(lastRow, 25);
+            int scanEnd = Math.min(lastRow, 40);
+
+            // 1) 定位每轮检查的起始行
+            List<Integer> roundRows = new ArrayList<>();
             int sequenceColumn = -1;
             int timeAreaColumn = -1;
-            int topHeaderRow = -1;
-            int subHeaderRow = -1;
-            for (int row = 0; row <= headerScanEnd; row++) {
+            int headerRowIndex = -1;
+            for (int row = 0; row <= scanEnd; row++) {
                 Row sheetRow = sheet.getRow(row);
                 if (sheetRow == null) {
                     continue;
                 }
-                int lastCell = sheetRow.getLastCellNum();
                 int sequence = -1;
                 int timeArea = -1;
-                boolean hasCar = false;
-                for (int col = 0; col < lastCell; col++) {
-                    String text = normalize(text(sheetRow, col, formatter));
-                    if (sequence < 0 && text.contains("顺序")) {
+                for (int col = 0; col < sheetRow.getLastCellNum(); col++) {
+                    String text = compact(text(sheetRow, col, formatter));
+                    if (sequence < 0 && (text.contains("顺序") || text.contains("序号"))) {
                         sequence = col;
                     }
-                    if (timeArea < 0 && text.contains("时间") && text.contains("责任")) {
+                    if (timeArea < 0 && text.contains("时间")
+                            && (text.contains("责任") || text.contains("区域"))) {
                         timeArea = col;
                     }
-                    if (!hasCar && text.contains("车号")) {
-                        hasCar = true;
-                    }
                 }
-                if (topHeaderRow < 0 && sequence >= 0 && timeArea >= 0) {
-                    topHeaderRow = row;
+                if (sequence >= 0 && timeArea >= 0) {
+                    headerRowIndex = row;
                     sequenceColumn = sequence;
                     timeAreaColumn = timeArea;
-                }
-                if (subHeaderRow < 0 && hasCar) {
-                    subHeaderRow = row;
+                    break;
                 }
             }
-
-            List<Integer> carColumns = new ArrayList<>();
-            List<Integer> modelColumns = new ArrayList<>();
-            List<Integer> statusColumns = new ArrayList<>();
-            int inspectorColumn = -1;
-            int dateRow = -1;
-            int dateColumn = -1;
-            if (subHeaderRow >= 0) {
-                Row header = sheet.getRow(subHeaderRow);
-                int lastCell = header == null ? 0 : header.getLastCellNum();
-                for (int col = 0; col < lastCell; col++) {
-                    String text = normalize(text(header, col, formatter));
-                    if (text.contains("车号") && !carColumns.contains(col + 1)) {
-                        carColumns.add(col + 1);
-                    }
-                }
-                for (int carIndex = 0; carIndex < carColumns.size(); carIndex++) {
-                    int carCol = carColumns.get(carIndex);
-                    int model = nearestHeader(sheet, topHeaderRow, subHeaderRow,
-                            carCol, "车型", 5, formatter);
-                    int status = nearestHeader(sheet, topHeaderRow, subHeaderRow,
-                            carCol, null, 5, formatter);
-                    modelColumns.add(model);
-                    statusColumns.add(status);
-                }
-                inspectorColumn = findHeader(sheet, topHeaderRow, subHeaderRow,
-                        "检查者", "检查人", "检验员", "签名");
-            }
-            for (int row = 0; row <= headerScanEnd && dateRow < 0; row++) {
-                Row sheetRow = sheet.getRow(row);
-                if (sheetRow == null) {
-                    continue;
-                }
-                for (int col = 0; col < sheetRow.getLastCellNum(); col++) {
-                    String text = normalize(text(sheetRow, col, formatter));
-                    if (text.contains("日期")) {
-                        dateRow = row + 1;
-                        dateColumn = col + 1;
-                        break;
-                    }
-                }
-            }
-
-            List<Integer> roundRows = new ArrayList<>();
-            if (topHeaderRow >= 0 && sequenceColumn >= 0 && timeAreaColumn >= 0) {
-                for (int row = topHeaderRow + 1; row <= lastRow && roundRows.size() < 5; row++) {
+            if (headerRowIndex >= 0) {
+                for (int row = headerRowIndex + 1; row <= lastRow && roundRows.size() < 5; row++) {
                     Row sheetRow = sheet.getRow(row);
                     if (sheetRow == null) {
                         continue;
                     }
-                    String sequence = normalize(text(sheetRow, sequenceColumn, formatter));
-                    String timeArea = normalize(text(sheetRow, timeAreaColumn, formatter));
+                    String sequence = compact(text(sheetRow, sequenceColumn, formatter));
+                    String timeArea = compact(text(sheetRow, timeAreaColumn, formatter));
                     if (!sequence.isEmpty() && !timeArea.isEmpty()) {
                         roundRows.add(row + 1);
                     }
                 }
             }
-
-            boolean usable = !carColumns.isEmpty() && !roundRows.isEmpty();
-            if (!usable) {
+            // 回退1：扫描“时间区间”所在行（适配没有顺序列的模板）
+            if (roundRows.isEmpty()) {
+                for (int row = 0; row <= lastRow && roundRows.size() < 5; row++) {
+                    Row sheetRow = sheet.getRow(row);
+                    if (sheetRow != null && hasTimeRange(sheetRow, formatter)) {
+                        roundRows.add(row + 1);
+                    }
+                }
+            }
+            // 回退2：扫描“第一次检查/第一轮检查”等轮次标签
+            if (roundRows.isEmpty()) {
+                for (int row = 0; row <= lastRow && roundRows.size() < 5; row++) {
+                    Row sheetRow = sheet.getRow(row);
+                    if (sheetRow == null) {
+                        continue;
+                    }
+                    for (int col = 0; col < sheetRow.getLastCellNum(); col++) {
+                        if (ROUND_LABEL.matcher(compact(text(sheetRow, col, formatter))).find()) {
+                            roundRows.add(row + 1);
+                            break;
+                        }
+                    }
+                }
+            }
+            if (roundRows.isEmpty()) {
                 return legacy();
             }
+
+            int headerEnd = Math.max(0, Math.min(scanEnd, roundRows.get(0) - 2));
+
+            // 2) 表头关键字定位列：车号 / 车型 / 状态 / 检查人 / 日期
+            List<Integer> carColumns = new ArrayList<>();
+            for (int row = 0; row <= headerEnd; row++) {
+                Row sheetRow = sheet.getRow(row);
+                if (sheetRow == null) {
+                    continue;
+                }
+                for (int col = 0; col < sheetRow.getLastCellNum(); col++) {
+                    String text = compact(text(sheetRow, col, formatter));
+                    boolean isCar = text.contains("车号") || text.contains("车身号")
+                            || text.contains("VIN");
+                    if (isCar && !carColumns.contains(col + 1)) {
+                        carColumns.add(col + 1);
+                    }
+                }
+            }
+            carColumns.sort(Integer::compareTo);
+            if (carColumns.isEmpty()) {
+                return legacy();
+            }
+            List<Integer> modelColumns = new ArrayList<>();
+            List<Integer> statusColumns = new ArrayList<>();
+            for (int carColumn : carColumns) {
+                modelColumns.add(nearestRight(sheet, headerEnd, carColumn, 8,
+                        formatter, "车型", "型号"));
+                statusColumns.add(nearestRight(sheet, headerEnd, carColumn, 8,
+                        formatter, "状态", "结果", "判定"));
+            }
+            int inspectorColumn = findHeader(sheet, headerEnd, formatter,
+                    "检查人", "检查者", "检验员", "检验人", "签名", "操作人");
+
+            int dateRow = -1;
+            int dateColumn = -1;
+            for (int row = 0; row <= Math.min(headerEnd, 12) && dateRow < 0; row++) {
+                Row sheetRow = sheet.getRow(row);
+                if (sheetRow == null) {
+                    continue;
+                }
+                for (int col = 0; col < sheetRow.getLastCellNum(); col++) {
+                    String raw = text(sheetRow, col, formatter);
+                    if (!compact(raw).contains("日期")) {
+                        continue;
+                    }
+                    // “日期”是独立表头且右侧单元格为空时，写到右侧的值单元格
+                    String stripped = compact(raw).replace("日期", "").replace("：", "")
+                            .replace(":", "");
+                    if (stripped.isEmpty()) {
+                        dateRow = row + 1;
+                        dateColumn = col + 2;
+                    } else {
+                        dateRow = row + 1;
+                        dateColumn = col + 1;
+                    }
+                    break;
+                }
+            }
+
             int[] rounds = new int[5];
             for (int i = 0; i < 5; i++) {
                 rounds[i] = i < roundRows.size() ? roundRows.get(i) : -1;
@@ -405,53 +442,57 @@ public class ExcelService {
                     LEGACY_DATE_ROW, LEGACY_DATE_COLUMN);
         }
 
-        private static int nearestHeader(Sheet sheet, int topHeaderRow, int subHeaderRow,
-                                         int carColumn, String keyword, int range,
-                                         DataFormatter formatter) {
-            int carCol = carColumn - 1;
-            for (int col = carCol + 1; col <= carCol + range; col++) {
-                for (int row = Math.max(0, topHeaderRow); row <= subHeaderRow + 1; row++) {
+        private static boolean hasTimeRange(Row row, DataFormatter formatter) {
+            for (int col = 0; col < row.getLastCellNum(); col++) {
+                if (TIME_RANGE.matcher(compact(text(row, col, formatter))).find()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Looks right of {@code column} for a header cell containing any of the
+         * keywords, returning the nearest hit so 车型/状态 stay paired with their
+         * own 车号 column.
+         */
+        private static int nearestRight(Sheet sheet, int headerEnd, int column, int range,
+                                        DataFormatter formatter, String... keywords) {
+            for (int offset = 1; offset <= range; offset++) {
+                int col = column + offset;
+                for (int row = 0; row <= headerEnd; row++) {
                     Row sheetRow = sheet.getRow(row);
-                    if (sheetRow == null || col >= sheetRow.getLastCellNum()) {
+                    if (sheetRow == null || col - 1 >= sheetRow.getLastCellNum()) {
                         continue;
                     }
-                    String text = normalize(text(sheetRow, col, formatter));
-                    boolean match;
-                    if (keyword == null) {
-                        match = text.contains("状态") || text.contains("结果")
-                                || text.contains("检查结果");
-                    } else {
-                        match = text.contains(keyword);
-                    }
-                    if (match) {
-                        return col + 1;
+                    String text = compact(text(sheetRow, col - 1, formatter));
+                    for (String keyword : keywords) {
+                        if (text.contains(keyword)) {
+                            return col;
+                        }
                     }
                 }
             }
             return -1;
         }
 
-        private static int findHeader(Sheet sheet, int topHeaderRow, int subHeaderRow,
-                                      String... keywords) {
-            int best = -1;
-            for (int row = Math.max(0, topHeaderRow); row <= subHeaderRow + 1; row++) {
+        private static int findHeader(Sheet sheet, int headerEnd,
+                                      DataFormatter formatter, String... keywords) {
+            for (int row = 0; row <= headerEnd; row++) {
                 Row sheetRow = sheet.getRow(row);
                 if (sheetRow == null) {
                     continue;
                 }
                 for (int col = 0; col < sheetRow.getLastCellNum(); col++) {
-                    String text = normalize(text(sheetRow, col, new DataFormatter()));
+                    String text = compact(text(sheetRow, col, formatter));
                     for (String keyword : keywords) {
                         if (text.contains(keyword)) {
-                            if (best < 0) {
-                                best = col + 1;
-                            }
-                            break;
+                            return col + 1;
                         }
                     }
                 }
             }
-            return best;
+            return -1;
         }
 
         private static String text(Row row, int column, DataFormatter formatter) {
@@ -468,6 +509,17 @@ public class ExcelService {
             }
             return value.replace('\n', ' ').replace('\r', ' ').replace('\u00A0', ' ')
                     .replaceAll("\\s+", " ").trim();
+        }
+
+        /** 去掉全部空白并按全角冒号归一，避免“车 号”“时间/责任 区域”等写法漏匹配 */
+        private static String compact(String value) {
+            if (value == null) {
+                return "";
+            }
+            return value.replace('\n', ' ').replace('\r', ' ').replace('\u00A0', ' ')
+                    .replaceAll("\\s+", "")
+                    .replace('：', ':')
+                    .trim();
         }
 
         private static int[] toArray(List<Integer> values) {

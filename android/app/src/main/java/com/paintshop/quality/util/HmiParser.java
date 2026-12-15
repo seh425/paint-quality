@@ -66,24 +66,25 @@ public final class HmiParser {
         }
         Set<String> known = normalizeKnown(knownCodes);
 
-        List<Cell> cars = new ArrayList<>();
+        List<Cell> inRange = new ArrayList<>();
         for (Cell cell : cars(cells)) {
             if (rowFilter != null
                     && (cell.box.centerY() < rowFilter.top || cell.box.centerY() > rowFilter.bottom)) {
                 continue;
             }
-            cars.add(cell);
+            inRange.add(cell);
         }
-        if (cars.isEmpty()) {
+        if (inRange.isEmpty()) {
             return new ArrayList<>();
         }
-        // Keep at most five cars, chosen as the ones closest to five evenly
-        // spaced targets across the selected band. This anchors the rows to
-        // the user's selection instead of drifting up or down when the band
-        // contains a sliver of a neighbouring row.
-        cars = selectFiveRows(cars, rowFilter);
+        // 行中心来自真实检测到的车号行，绝不把选区平均切成5份，
+        // 否则当框内行数不是5时会整体错位。
+        List<Integer> centers = planCenters(inRange, rowFilter);
+        float spacing = medianGap(centers, inRange);
+        float tolerance = Math.max(10f, Math.min(spacing * 0.45f,
+                Math.max(12f, medianHeight(inRange) * 1.2f)));
 
-        int carColumnX = medianCenterX(cars);
+        int carColumnX = medianCenterX(inRange);
         List<Cell> modelCandidates = new ArrayList<>();
         for (Cell cell : cells) {
             if (carValue(cell.raw) != null) {
@@ -103,29 +104,49 @@ public final class HmiParser {
         Column modelColumn = chooseModelColumn(columns, carColumnX, known);
 
         List<Row> rows = new ArrayList<>();
-        for (Cell car : cars) {
+        boolean[] used = new boolean[inRange.size()];
+        for (Integer center : centers) {
+            Cell car = null;
+            int bestIndex = -1;
+            float bestDistance = Float.MAX_VALUE;
+            for (int i = 0; i < inRange.size(); i++) {
+                if (used[i]) {
+                    continue;
+                }
+                float distance = Math.abs(inRange.get(i).box.centerY() - center);
+                if (distance <= tolerance && distance < bestDistance) {
+                    bestDistance = distance;
+                    bestIndex = i;
+                }
+            }
+            if (bestIndex >= 0) {
+                used[bestIndex] = true;
+                car = inRange.get(bestIndex);
+            }
+            String carNumber = car == null ? "" : car.alnum;
             String model = "";
             if (modelColumn != null) {
                 Cell best = null;
-                int bestDy = Integer.MAX_VALUE;
+                float bestDy = Float.MAX_VALUE;
                 for (Cell candidate : modelColumn.cells) {
-                    int maxHeight = Math.max(car.box.height(), candidate.box.height());
-                    int dy = Math.abs(candidate.box.centerY() - car.box.centerY());
-                    if (dy <= Math.max(maxHeight, 18) && dy < bestDy) {
-                        best = candidate;
+                    float dy = Math.abs(candidate.box.centerY() - center);
+                    if (dy <= Math.max(tolerance, candidate.box.height())
+                            && dy < bestDy) {
                         bestDy = dy;
+                        best = candidate;
                     }
                 }
                 if (best != null) {
                     model = best.alnum;
                 }
             }
-            if (model.isEmpty()) {
+            if (model.isEmpty() && car != null) {
                 model = inlineModel(car.lineText, car.alnum, known);
             }
             model = snapToKnown(model, known);
-            rows.add(new Row(car.alnum, model, car.box.top,
-                    car.box.centerY(), car.box.height()));
+            int height = car == null ? Math.round(spacing * 0.6f) : car.box.height();
+            int top = car == null ? Math.round(center - height / 2f) : car.box.top;
+            rows.add(new Row(carNumber, model, top, center, height));
         }
         return rows;
     }
@@ -189,11 +210,13 @@ public final class HmiParser {
             }
         }
         found.sort(Comparator.comparingInt(cell -> cell.box.centerY()));
+        // 行距小的屏幕上，元素框可能比行距还高；用字高的0.5倍做去重阈值，
+        // 避免把相邻两行误并成一行（这是“只识别到4辆”的常见原因）。
+        int tolerance = Math.max(6, Math.round(medianHeight(found) * 0.5f));
         List<Cell> unique = new ArrayList<>();
         for (Cell cell : found) {
             boolean sameRow = false;
             for (Cell existing : unique) {
-                int tolerance = Math.max(8, Math.max(existing.box.height(), cell.box.height()));
                 if (Math.abs(existing.box.centerY() - cell.box.centerY()) <= tolerance) {
                     sameRow = true;
                     break;
@@ -207,42 +230,119 @@ public final class HmiParser {
     }
 
     /**
-     * Picks up to five car cells. When more than five are present (the band
-     * catches a sliver of an adjacent row), the five closest to evenly spaced
-     * targets across the band are kept, so the result does not drift.
+     * 规划出恰好5个行中心。
+     *
+     * 规则：
+     * 1. 行中心全部来自真实识别到的车号行，绝不再把选区平均切5份；
+     * 2. 检测到5行及以上时，取“连续5行”中离选区中心最近的一组；
+     * 3. 检测不足5行时，用相邻行的中位行距向上下补齐，保证框内正好5行。
      */
-    private static List<Cell> selectFiveRows(List<Cell> cars, Rect rowFilter) {
-        if (cars.size() <= 5) {
-            cars.sort(Comparator.comparingInt(cell -> cell.box.centerY()));
-            return cars;
+    public static List<Integer> planRowCenters(Text primary, Text secondary, Rect filter) {
+        List<Cell> cells = new ArrayList<>();
+        if (primary != null) {
+            cells.addAll(collectCells(primary));
         }
-        cars.sort(Comparator.comparingInt(cell -> cell.box.centerY()));
-        int top = rowFilter != null ? rowFilter.top : cars.get(0).box.centerY();
-        int bottom = rowFilter != null ? rowFilter.bottom
-                : cars.get(cars.size() - 1).box.centerY();
-        boolean[] used = new boolean[cars.size()];
-        List<Cell> chosen = new ArrayList<>();
-        for (int i = 0; i < 5; i++) {
-            int target = top + Math.round((i + 0.5f) * (bottom - top) / 5f);
-            int best = -1;
+        if (secondary != null) {
+            cells.addAll(collectCells(secondary));
+        }
+        List<Cell> inRange = new ArrayList<>();
+        for (Cell cell : cars(cells)) {
+            if (filter != null && (cell.box.centerY() < filter.top
+                    || cell.box.centerY() > filter.bottom)) {
+                continue;
+            }
+            inRange.add(cell);
+        }
+        if (inRange.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return planCenters(inRange, filter);
+    }
+
+    static List<Integer> planCenters(List<Cell> carCells, Rect filter) {
+        List<Integer> centers = new ArrayList<>();
+        for (Cell cell : carCells) {
+            centers.add(cell.box.centerY());
+        }
+        centers.sort(Integer::compareTo);
+        int tolerance = Math.max(6, Math.round(medianHeight(carCells) * 0.5f));
+        List<Integer> merged = new ArrayList<>();
+        for (Integer center : centers) {
+            if (merged.isEmpty() || center - merged.get(merged.size() - 1) > tolerance) {
+                merged.add(center);
+            }
+        }
+        int bandTop = filter != null ? filter.top : merged.get(0);
+        int bandBottom = filter != null ? filter.bottom
+                : merged.get(merged.size() - 1);
+        int bandCenter = (bandTop + bandBottom) / 2;
+
+        if (merged.size() >= 5) {
+            int bestStart = 0;
             int bestDistance = Integer.MAX_VALUE;
-            for (int j = 0; j < cars.size(); j++) {
-                if (used[j]) {
-                    continue;
-                }
-                int distance = Math.abs(cars.get(j).box.centerY() - target);
+            for (int start = 0; start + 5 <= merged.size(); start++) {
+                int mid = (merged.get(start) + merged.get(start + 4)) / 2;
+                int distance = Math.abs(mid - bandCenter);
                 if (distance < bestDistance) {
                     bestDistance = distance;
-                    best = j;
+                    bestStart = start;
                 }
             }
-            if (best >= 0) {
-                used[best] = true;
-                chosen.add(cars.get(best));
+            return new ArrayList<>(merged.subList(bestStart, bestStart + 5));
+        }
+
+        float spacing = medianGap(merged, carCells);
+        if (spacing <= 1f) {
+            spacing = Math.max(12f, (bandBottom - bandTop) / 5f);
+        }
+        List<Integer> result = new ArrayList<>(merged);
+        int guard = 0;
+        while (result.size() < 5 && guard++ < 20) {
+            int first = result.get(0);
+            int last = result.get(result.size() - 1);
+            int up = first - Math.round(spacing);
+            int down = last + Math.round(spacing);
+            boolean canUp = up >= bandTop - spacing * 0.6f;
+            boolean canDown = down <= bandBottom + spacing * 0.6f;
+            if (canUp && (!canDown || result.size() % 2 == 0)) {
+                result.add(0, up);
+            } else if (canDown) {
+                result.add(down);
+            } else if (canUp) {
+                result.add(0, up);
+            } else {
+                break;
             }
         }
-        chosen.sort(Comparator.comparingInt(cell -> cell.box.centerY()));
-        return chosen;
+        return result;
+    }
+
+    /** 相邻行中心的中位间距；只有一行时按字高估算 */
+    static float medianGap(List<Integer> centers, List<Cell> cars) {
+        List<Integer> gaps = new ArrayList<>();
+        for (int i = 1; i < centers.size(); i++) {
+            int gap = centers.get(i) - centers.get(i - 1);
+            if (gap > 3) {
+                gaps.add(gap);
+            }
+        }
+        if (!gaps.isEmpty()) {
+            gaps.sort(Integer::compareTo);
+            return gaps.get(gaps.size() / 2);
+        }
+        if (!cars.isEmpty()) {
+            return medianHeight(cars) * 1.7f;
+        }
+        return 0f;
+    }
+
+    static int medianHeight(List<Cell> cells) {
+        List<Integer> values = new ArrayList<>();
+        for (Cell cell : cells) {
+            values.add(cell.box.height());
+        }
+        values.sort(Integer::compareTo);
+        return Math.max(1, values.get(values.size() / 2));
     }
 
     /**
@@ -279,96 +379,64 @@ public final class HmiParser {
             return null;
         }
         allCars.sort(Comparator.comparingInt(cell -> cell.box.centerY()));
-        int medianHeight = medianHeight(allCars);
-        List<List<Cell>> clusters = new ArrayList<>();
-        List<Cell> current = new ArrayList<>();
-        for (Cell cell : allCars) {
-            if (current.isEmpty()
-                    || cell.box.centerY() - current.get(current.size() - 1).box.centerY()
-                    <= medianHeight * 2.6) {
-                current.add(cell);
-            } else {
-                clusters.add(current);
-                current = new ArrayList<>();
-                current.add(cell);
-            }
+        int rowHeight = medianHeight(allCars);
+        int spacing = Math.round(medianGap(new ArrayList<>(), allCars));
+        if (spacing <= 0) {
+            spacing = Math.round(rowHeight * 1.7f);
         }
-        clusters.add(current);
-        List<Cell> block = new ArrayList<>();
-        for (List<Cell> cluster : clusters) {
-            if (cluster.size() > block.size()) {
-                block = cluster;
-            }
-        }
-        if (block.isEmpty()) {
-            return null;
-        }
-        int minCenter = Integer.MAX_VALUE;
-        int maxCenter = 0;
-        for (Cell cell : cells) {
-            minCenter = Math.min(minCenter, cell.box.centerY());
-            maxCenter = Math.max(maxCenter, cell.box.centerY());
-        }
-        int contentCenter = (minCenter + maxCenter) / 2;
-        List<Cell> chosen;
-        if (block.size() > 5) {
-            // Pick the five consecutive rows closest to the middle of the
-            // screen instead of the top rows (the header area).
-            int bestStart = 0;
-            int bestDistance = Integer.MAX_VALUE;
-            for (int start = 0; start + 5 <= block.size(); start++) {
-                int center = (block.get(start).box.centerY()
-                        + block.get(start + 4).box.centerY()) / 2;
-                int distance = Math.abs(center - contentCenter);
-                if (distance < bestDistance) {
-                    bestDistance = distance;
-                    bestStart = start;
-                }
-            }
-            chosen = new ArrayList<>(block.subList(bestStart, bestStart + 5));
-        } else {
-            chosen = block;
-        }
+        // 用与识别阶段完全相同的“5行规划”来定框，保证锁定的是连续5行，
+        // 即使只识别到3行也会按真实行距补齐，不会出现3行的框。
+        int minTop = allCars.get(0).box.top;
+        int maxBottom = allCars.get(allCars.size() - 1).box.bottom;
+        Rect contentBand = new Rect(0, minTop - rowHeight, 0, maxBottom + rowHeight);
+        List<Integer> centers = planCenters(allCars, contentBand);
+
         Set<String> known = normalizeKnown(knownCodes);
+        int carLeft = Integer.MAX_VALUE;
+        int carRight = 0;
+        for (Cell car : allCars) {
+            carLeft = Math.min(carLeft, car.box.left);
+            carRight = Math.max(carRight, car.box.right);
+        }
+        int carCenterX = (carLeft + carRight) / 2;
+
         List<Cell> modelCandidates = new ArrayList<>();
-        for (Cell cell : chosen) {
-            // keep a tight neighbourhood: model cells of the same rows only
-            for (Cell other : cells) {
-                if (carValue(other.raw) != null) {
-                    continue;
+        for (Cell cell : cells) {
+            if (carValue(cell.raw) != null) {
+                continue;
+            }
+            if (cell.alnum.length() < 2 || cell.alnum.length() > 6) {
+                continue;
+            }
+            if (isDateLike(cell.raw) || !isModelValue(cell.alnum, known)) {
+                continue;
+            }
+            boolean nearRow = false;
+            for (Integer center : centers) {
+                if (Math.abs(cell.box.centerY() - center) <= spacing * 0.6f) {
+                    nearRow = true;
+                    break;
                 }
-                if (other.alnum.length() < 2 || other.alnum.length() > 6) {
-                    continue;
-                }
-                if (isDateLike(other.raw) || !isModelValue(other.alnum, known)) {
-                    continue;
-                }
-                if (Math.abs(other.box.centerY() - cell.box.centerY())
-                        > Math.max(cell.box.height(), other.box.height())) {
-                    continue;
-                }
-                modelCandidates.add(other);
+            }
+            if (nearRow) {
+                modelCandidates.add(cell);
             }
         }
         Column modelColumn = chooseModelColumn(clusterColumns(modelCandidates),
-                medianCenterX(chosen), known);
-        Rect union = new Rect(chosen.get(0).box);
-        for (Cell car : chosen) {
-            union.union(car.box);
-            if (modelColumn != null) {
-                Cell match = nearestRowCell(modelColumn.cells, car);
-                if (match != null) {
-                    union.union(match.box);
-                }
-            }
-        }
-        if (modelColumn == null) {
-            int right = union.right;
-            for (Cell cell : cells) {
+                carCenterX, known);
+
+        int top = centers.get(0) - rowHeight;
+        int bottom = centers.get(centers.size() - 1) + rowHeight;
+        Rect union = new Rect(carLeft, top, carRight, bottom);
+        if (modelColumn != null) {
+            int right = 0;
+            for (Cell cell : modelColumn.cells) {
                 right = Math.max(right, cell.box.right);
             }
-            int expand = Math.max(60, medianHeight * 12);
-            union.right = Math.min(right, union.right + expand);
+            union.right = Math.max(union.right, right + rowHeight / 2);
+        } else {
+            // 车型列没识别到时，按车号列宽度向右扩出约2倍列宽，保证车型列被框进来
+            union.right = carRight + Math.max(rowHeight * 4, (carRight - carLeft) * 2);
         }
         return union;
     }
@@ -512,23 +580,59 @@ public final class HmiParser {
 
     /**
      * Picks the model value from a cell crop that contains no car number.
+     * 比整屏解析更宽容：单字符误读（如 8B、9S）会先尝试吸附到已配置的车型代码。
      */
     public static String parseModelCell(Text text, Set<String> knownCodes) {
         List<Cell> cells = collectCells(text);
         Set<String> known = normalizeKnown(knownCodes);
         String fallback = "";
         for (Cell cell : cells) {
-            if (carValue(cell.raw) != null || !isModelValue(cell.alnum, known)) {
+            if (carValue(cell.raw) != null) {
                 continue;
             }
             if (known.contains(cell.alnum)) {
                 return cell.alnum;
+            }
+            boolean plausible = isModelValue(cell.alnum, known)
+                    || (cell.alnum.length() >= 1 && cell.alnum.length() <= 4
+                    && !IGNORED.contains(cell.alnum));
+            if (!plausible) {
+                continue;
             }
             if (fallback.isEmpty()) {
                 fallback = cell.alnum;
             }
         }
         return snapToKnown(fallback, known);
+    }
+
+    /**
+     * Picks the car number from a crop that contains only the car column.
+     * 兼容 ML Kit 把一个车号拆成多个元素的情况（如 570 / 962）。
+     */
+    public static String parseCarCell(Text text) {
+        List<Cell> cells = collectCells(text);
+        String best = "";
+        int bestLength = 0;
+        for (Cell cell : cells) {
+            String value = carValue(cell.raw);
+            if (value != null && value.length() > bestLength) {
+                best = value;
+                bestLength = value.length();
+            }
+        }
+        if (!best.isEmpty()) {
+            return best;
+        }
+        // 同一行被拆成多段时，按 x 坐标拼接后再找6位数字
+        List<Cell> sorted = new ArrayList<>(cells);
+        sorted.sort(Comparator.comparingInt(cell -> cell.box.left));
+        StringBuilder builder = new StringBuilder();
+        for (Cell cell : sorted) {
+            builder.append(cell.alnum);
+        }
+        Matcher matcher = SIX_DIGITS.matcher(builder.toString());
+        return matcher.find() ? matcher.group(1) : "";
     }
 
     private static Cell nearestRowCell(List<Cell> cells, Cell car) {
@@ -763,15 +867,6 @@ public final class HmiParser {
         List<Integer> values = new ArrayList<>();
         for (Cell cell : cells) {
             values.add(cell.box.centerX());
-        }
-        values.sort(Integer::compareTo);
-        return values.get(values.size() / 2);
-    }
-
-    private static int medianHeight(List<Cell> cells) {
-        List<Integer> values = new ArrayList<>();
-        for (Cell cell : cells) {
-            values.add(cell.box.height());
         }
         values.sort(Integer::compareTo);
         return values.get(values.size() / 2);

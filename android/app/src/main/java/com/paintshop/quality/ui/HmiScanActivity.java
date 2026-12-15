@@ -241,10 +241,11 @@ public class HmiScanActivity extends AppCompatActivity {
         int width = source.getWidth();
         int height = source.getHeight();
         int largest = Math.max(width, height);
-        if (largest <= 1600) {
+        // 自动定位用更高分辨率，避免小字号车号只识别出2~3行
+        if (largest <= 2200) {
             return source;
         }
-        float scale = 1600f / largest;
+        float scale = 2200f / largest;
         return Bitmap.createScaledBitmap(source,
                 Math.round(width * scale), Math.round(height * scale), true);
     }
@@ -467,25 +468,52 @@ public class HmiScanActivity extends AppCompatActivity {
     private void refineEachRow(Bitmap scaled, List<HmiParser.Row> rows,
                                HmiParser.Layout layout, Rect filter) {
         statusText.setText("正在逐行精识别…");
-        float bandTop = filter.top;
-        float bandBottom = filter.bottom;
-        float bandHeight = bandBottom - bandTop;
-        float spacing = bandHeight / 5f;
-        // Anchor five slots to five evenly spaced centres across the user's
-        // selection band. This guarantees we try exactly the five framed rows
-        // and never drift to a neighbouring row, even if layout detection only
-        // saw a subset of them.
-        List<Float> centers = new ArrayList<>();
-        for (int i = 0; i < 5; i++) {
-            centers.add(bandTop + (i + 0.5f) * spacing);
-        }
         List<HmiParser.Row> slots = new ArrayList<>();
-        for (float center : centers) {
-            HmiParser.Row base = nearestRow(rows, center, Math.max(10, spacing * 0.5f));
-            slots.add(base == null
-                    ? new HmiParser.Row("", "", 0, Math.round(center), 0) : base);
+        if (rows.isEmpty()) {
+            // 极端兜底：完全没有行信息时才按选区均分
+            float fallbackSpacing = filter.height() / 5f;
+            for (int i = 0; i < 5; i++) {
+                int center = Math.round(filter.top + (i + 0.5f) * fallbackSpacing);
+                slots.add(new HmiParser.Row("", "", center, center,
+                        Math.round(fallbackSpacing * 0.6f)));
+            }
+        } else {
+            slots.addAll(rows);
+        }
+        slots.sort(Comparator.comparingInt(row -> row.centerY));
+        if (slots.size() > 5) {
+            int middle = (filter.top + filter.bottom) / 2;
+            slots.sort(Comparator.comparingInt(
+                    row -> Math.abs(row.centerY - middle)));
+            slots = new ArrayList<>(slots.subList(0, 5));
+            slots.sort(Comparator.comparingInt(row -> row.centerY));
+        }
+        List<Float> centers = new ArrayList<>();
+        for (HmiParser.Row row : slots) {
+            centers.add((float) row.centerY);
+        }
+        float spacing = medianCenterGap(centers);
+        if (spacing <= 1f) {
+            spacing = filter.height() / Math.max(1, centers.size());
         }
         refineSlot(scaled, slots, centers, layout, 0, spacing);
+    }
+
+    /** 车型列缺失时，按车号列的宽度向右推算一个车型区域，避免车型全部未识别 */
+    private Rect modelColumnOf(HmiParser.Layout layout, int width) {
+        if (layout.modelColumn != null) {
+            return layout.modelColumn;
+        }
+        if (layout.carColumn == null) {
+            return null;
+        }
+        int carWidth = Math.max(8, layout.carColumn.width());
+        int left = layout.carColumn.right + Math.max(2, carWidth / 10);
+        if (left >= width) {
+            return null;
+        }
+        int right = Math.min(width, layout.carColumn.right + carWidth * 3);
+        return new Rect(left, 0, right, 0);
     }
 
     private float medianCenterGap(List<Float> centers) {
@@ -548,8 +576,15 @@ public class HmiScanActivity extends AppCompatActivity {
         TextRecognizer latin = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
         latin.process(InputImage.fromBitmap(upscaled, 0))
                 .addOnSuccessListener(text -> {
-                    HmiParser.Row found = HmiParser.parseRow(
-                            text, knownModelCodes, upscaled.getHeight() / 2f);
+                    // 单格裁剪里只有车号，用专门的解析器更不容易漏读
+                    String car = HmiParser.parseCarCell(text);
+                    if (car.isEmpty()) {
+                        // 单格仍读不出时，退回整行条带（中英文双引擎）再试一次
+                        ocrBand(scaled, slots, centers, layout, index, spacing);
+                        return;
+                    }
+                    HmiParser.Row found = new HmiParser.Row(
+                            car, "", 0, Math.round(centerY), 0);
                     continueAfterCar(scaled, layout, slots, centers, index, spacing, found);
                 })
                 .addOnFailureListener(error -> continueAfterCar(scaled, layout, slots, centers,
@@ -561,7 +596,8 @@ public class HmiScanActivity extends AppCompatActivity {
                                   int index, float spacing, HmiParser.Row carRow) {
         HmiParser.Row merged = mergeRowAt(slots.get(index), carRow);
         slots.set(index, merged);
-        if (merged.modelValue.isEmpty() && layout.modelColumn != null) {
+        if (merged.modelValue.isEmpty()
+                && modelColumnOf(layout, scaled.getWidth()) != null) {
             ocrModelCell(scaled, layout, slots, centers, index, spacing);
         } else {
             refineSlot(scaled, slots, centers, layout, index + 1, spacing);
@@ -575,8 +611,9 @@ public class HmiScanActivity extends AppCompatActivity {
         int half = Math.max(9, Math.round(spacing * 0.45f));
         int top = clamp(Math.round(centerY) - half, 0, scaled.getHeight() - 1);
         int bottom = clamp(Math.round(centerY) + half, top + 1, scaled.getHeight());
-        int left = clamp(layout.modelColumn.left, 0, scaled.getWidth() - 1);
-        int right = clamp(layout.modelColumn.right, left + 1, scaled.getWidth());
+        int left = clamp(modelColumnOf(layout, scaled.getWidth()).left, 0, scaled.getWidth() - 1);
+        int right = clamp(modelColumnOf(layout, scaled.getWidth()).right,
+                left + 1, scaled.getWidth());
         Bitmap cell;
         try {
             cell = Bitmap.createBitmap(scaled, left, top, right - left, bottom - top);
