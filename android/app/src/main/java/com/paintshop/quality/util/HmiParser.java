@@ -274,8 +274,27 @@ public final class HmiParser {
         for (Cell cell : carCells) {
             centers.add(cell.box.centerY());
         }
+        // 同行里的车型/状态等短数字也拿来定行：绿白相间的屏幕上常有一半
+        // 车号漏检，但车型列基本每行都能识别，用它们补全是识别率的关键。
+        if (allCells != null) {
+            for (Cell cell : allCells) {
+                if (carValue(cell.raw) != null || isDateLike(cell.raw)) {
+                    continue;
+                }
+                if (cell.alnum.length() < 2 || cell.alnum.length() > 6) {
+                    continue;
+                }
+                centers.add(cell.box.centerY());
+            }
+        }
         centers.sort(Integer::compareTo);
-        int tolerance = Math.max(6, Math.round(medianHeight(carCells) * 0.5f));
+        // 同一行不同列的框中心会差几个像素，容差取字高的0.5倍（取较小字高，
+        // 避免把行距很小的屏幕两行并成一行）
+        float textHeight = medianHeight(carCells);
+        if (allCells != null && !allCells.isEmpty()) {
+            textHeight = Math.min(textHeight, medianHeight(allCells));
+        }
+        int tolerance = Math.max(6, Math.round(textHeight * 0.5f));
         List<Integer> merged = new ArrayList<>();
         for (Integer center : centers) {
             if (merged.isEmpty() || center - merged.get(merged.size() - 1) > tolerance) {
@@ -319,7 +338,13 @@ public final class HmiParser {
             return result;
         }
         if (grid.size() <= 5) {
-            return new ArrayList<>(grid);
+            // 行数不足5行时向下补齐，自动框也保持5行高（原来只返回2行导致框很小）
+            List<Integer> padded = new ArrayList<>(grid);
+            int guardPad = 0;
+            while (padded.size() < 5 && guardPad++ < 10) {
+                padded.add(padded.get(padded.size() - 1) + step);
+            }
+            return padded;
         }
         int bandCenter = (bandTop + bandBottom) / 2;
         int bestStart = 0;
@@ -352,20 +377,9 @@ public final class HmiParser {
             return Math.max(12f, medianHeight(carCells) * 1.2f);
         }
         gaps.sort(Integer::compareTo);
-        int minGap = gaps.get(0);
-        int medianGap = gaps.get(gaps.size() / 2);
-        float height = medianHeight(carCells);
-        if (!allCells.isEmpty()) {
-            height = Math.max(height, medianHeight(allCells) * 0.55f);
-        }
-        // 只有“间距均匀但明显大于字高”时，才判定为隔行漏检并按倍数细分；
-        // 间距本身有大小混合说明最小间距已经是真实行距，不能再拆。
-        float ratio = medianGap / (float) minGap;
-        if (ratio < 1.35f && height > 1f && minGap > height * 1.75f) {
-            int divisions = Math.max(1, Math.min(3, Math.round(minGap / height)));
-            return minGap / (float) divisions;
-        }
-        return minGap;
+        // 用中位间距：同一行不同列的框中心会差几个像素，中位数比最小值稳，
+        // 也不会像“按字高强行细分”那样把正常的行距拆错。
+        return gaps.get(gaps.size() / 2);
     }
 
     /** 相邻行中心的中位间距；只有一行时按字高估算 */

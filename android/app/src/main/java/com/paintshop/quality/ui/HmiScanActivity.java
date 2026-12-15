@@ -61,6 +61,8 @@ public class HmiScanActivity extends AppCompatActivity {
     private Button recognizeButton;
     private Button applyButton;
     private Bitmap bitmap;
+    /** 原分辨率下的选区条带，逐格识别时从它裁剪，避免先缩小再放大导致字迹糊 */
+    private Bitmap bandSource;
     private List<HmiParser.Row> recognizedRows = new ArrayList<>();
     private final Set<String> knownModelCodes = new HashSet<>();
     private ActivityResultLauncher<String> pickImageLauncher;
@@ -299,6 +301,7 @@ public class HmiScanActivity extends AppCompatActivity {
         // Enlarge the band so each row is tall enough for ML Kit; small digits
         // are the main reason rows are missed on full-size photos.
         Bitmap scaled = upscaleBand(cropped);
+        bandSource = cropped;
         Rect filter = new Rect(0, 0, scaled.getWidth(), scaled.getHeight());
 
         recognizeButton.setEnabled(false);
@@ -338,11 +341,40 @@ public class HmiScanActivity extends AppCompatActivity {
         if (newWidth == width && newHeight == height) {
             return source;
         }
-        Bitmap scaled = Bitmap.createScaledBitmap(source, newWidth, newHeight, true);
-        if (scaled != source) {
-            source.recycle();
+        return Bitmap.createScaledBitmap(source, newWidth, newHeight, true);
+    }
+
+    /**
+     * 从原分辨率条带裁剪单元格，并放大到约160px高。
+     * 原来是从已缩小/放大的条带上裁剪，字高只有十几个像素，ML Kit 很难读准。
+     */
+    private Bitmap cropCell(Bitmap scaled, int left, int top, int right, int bottom) {
+        Bitmap source = bandSource != null && !bandSource.isRecycled()
+                ? bandSource : scaled;
+        float k = source == scaled ? 1f
+                : source.getWidth() / (float) Math.max(1, scaled.getWidth());
+        int l = Math.max(0, Math.round(left * k));
+        int t = Math.max(0, Math.round(top * k));
+        int r = Math.min(source.getWidth(), Math.round(right * k));
+        int b = Math.min(source.getHeight(), Math.round(bottom * k));
+        if (r - l < 2 || b - t < 2) {
+            return null;
         }
-        return scaled;
+        Bitmap cell;
+        try {
+            cell = Bitmap.createBitmap(source, l, t, r - l, b - t);
+        } catch (IllegalArgumentException error) {
+            return null;
+        }
+        float factor = Math.max(1f, Math.min(4f, 160f / Math.max(1, cell.getHeight())));
+        if (factor <= 1.05f) {
+            return cell;
+        }
+        Bitmap upscaled = Bitmap.createScaledBitmap(cell,
+                Math.round(cell.getWidth() * factor),
+                Math.round(cell.getHeight() * factor), true);
+        cell.recycle();
+        return upscaled;
     }
 
     private void runDualRecognize(Bitmap scaled, Rect filter) {
@@ -576,17 +608,11 @@ public class HmiScanActivity extends AppCompatActivity {
         int bottom = clamp(Math.round(centerY) + half, top + 1, scaled.getHeight());
         int left = clamp(layout.carColumn.left, 0, scaled.getWidth() - 1);
         int right = clamp(layout.carColumn.right, left + 1, scaled.getWidth());
-        Bitmap cell;
-        try {
-            cell = Bitmap.createBitmap(scaled, left, top, right - left, bottom - top);
-        } catch (IllegalArgumentException error) {
+        Bitmap upscaled = cropCell(scaled, left, top, right, bottom);
+        if (upscaled == null) {
             ocrBand(scaled, slots, centers, layout, index, spacing);
             return;
         }
-        Bitmap upscaled = cell.getHeight() < 120
-                ? Bitmap.createScaledBitmap(cell,
-                cell.getWidth() * 3, cell.getHeight() * 3, true)
-                : cell;
         retryCar(scaled, layout, slots, centers, index, spacing, centerY, upscaled, 0);
     }
 
@@ -643,18 +669,12 @@ public class HmiScanActivity extends AppCompatActivity {
         int left = clamp(modelColumnOf(layout, scaled.getWidth()).left, 0, scaled.getWidth() - 1);
         int right = clamp(modelColumnOf(layout, scaled.getWidth()).right,
                 left + 1, scaled.getWidth());
-        Bitmap cell;
-        try {
-            cell = Bitmap.createBitmap(scaled, left, top, right - left, bottom - top);
-        } catch (IllegalArgumentException error) {
+        Bitmap cell = cropCell(scaled, left, top, right, bottom);
+        if (cell == null) {
             refineSlot(scaled, slots, centers, layout, index + 1, spacing);
             return;
         }
-        Bitmap upscaled = cell.getHeight() < 120
-                ? Bitmap.createScaledBitmap(cell,
-                cell.getWidth() * 3, cell.getHeight() * 3, true)
-                : cell;
-        retryModel(scaled, layout, slots, centers, index, spacing, upscaled, 0);
+        retryModel(scaled, layout, slots, centers, index, spacing, cell, 0);
     }
 
     /**
@@ -694,10 +714,10 @@ public class HmiScanActivity extends AppCompatActivity {
         int half = Math.max(12, Math.round(spacing * 0.55f));
         int top = clamp(Math.round(centerY) - half, 0, scaled.getHeight() - 1);
         int bottom = clamp(Math.round(centerY) + half, top + 1, scaled.getHeight());
-        Bitmap band = Bitmap.createBitmap(scaled, 0, top, scaled.getWidth(), bottom - top);
-        if (band.getHeight() < 120) {
-            band = Bitmap.createScaledBitmap(band,
-                    band.getWidth() * 2, band.getHeight() * 2, true);
+        Bitmap band = cropCell(scaled, 0, top, scaled.getWidth(), bottom);
+        if (band == null) {
+            refineSlot(scaled, slots, centers, layout, index + 1, spacing);
+            return;
         }
         final Bitmap upscaled = band;
         float expected = upscaled.getHeight() / 2f;
