@@ -497,14 +497,16 @@ public final class HmiParser {
         int bottom = centers.get(centers.size() - 1) + half;
         Rect union = new Rect(carLeft, top, carRight, bottom);
         int carWidth = Math.max(1, carRight - carLeft);
-        // 至少留出1.7倍车号列宽，保证右侧的车型列被框进来（之前右下角车型漏框）
-        int minimumRight = carRight + Math.round(carWidth * 1.7f);
+        // 车型列与车号列之间还隔着列间距，右边界至少再留2.6倍车号字宽，
+        // 不能只按识别到的几个“88”框线决定，否则会把最后一位车型切在框外。
+        int minimumRight = carRight + Math.round(carWidth * 2.6f);
         if (modelColumn != null) {
             int right = 0;
             for (Cell cell : modelColumn.cells) {
                 right = Math.max(right, cell.box.right);
             }
-            union.right = Math.max(minimumRight, right + Math.round(spacing * 0.6f));
+            union.right = Math.max(minimumRight,
+                    right + Math.max(spacing, carWidth / 3));
         } else {
             union.right = Math.max(union.right, minimumRight);
         }
