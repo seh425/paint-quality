@@ -17,8 +17,8 @@ spring:
           time_zone: Asia/Shanghai
   servlet:
     multipart:
-      max-file-size: 10MB
-      max-request-size: 10MB
+      max-file-size: 20MB
+      max-request-size: 20MB
   jackson:
     time-zone: Asia/Shanghai
 
@@ -30,6 +30,14 @@ app:
   zone-id: ${APP_ZONE_ID:Asia/Shanghai}
   token-validity-days: ${APP_TOKEN_VALIDITY_DAYS:90}
   cleanup-cron: ${APP_CLEANUP_CRON:0 0 1 * * *}
+  hmi:
+    # 识别引擎：rapid = 本地 Python RapidOCR 服务（开源 PP-OCR，离线免费，推荐）；
+    #           tesseract = 内置 Tesseract（识别服务不可用时的降级方案）
+    engine: ${APP_HMI_ENGINE:rapid}
+    # RapidOCR 服务地址（server/ocr-service，随应用一起部署）
+    ocr-service-url: ${APP_HMI_OCR_SERVICE_URL:http://localhost:8100}
+    # Tesseract 语言包目录（里面要有 eng.traineddata）
+    tessdata-dir: ${APP_HMI_TESSDATA_DIR:./tessdata}
   bootstrap-admin:
     name: ${APP_BOOTSTRAP_ADMIN_NAME:admin}
     area: ${APP_BOOTSTRAP_ADMIN_AREA:ADMIN}

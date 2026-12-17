@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>HMI 车号识别</title>
+<style>
+  :root {
+    --bg: #0f1720;
+    --panel: #1a2531;
+    --line: #2c3d4f;
+    --text: #e8eef5;
+    --muted: #8fa3b8;
+    --accent: #2f9e6f;
+    --accent-dark: #24805a;
+    --warn: #d98f2b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    padding: 14px 14px 40px;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+  label.field { display: block; font-size: 14px; color: var(--muted); margin: 10px 0 6px; }
+  input[type=text], input[type=password] {
+    width: 100%;
+    padding: 13px 14px;
+    font-size: 17px;
+    color: var(--text);
+    background: #101a24;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .btn {
+    display: block;
+    width: 100%;
+    padding: 15px;
+    font-size: 18px;
+    font-weight: 600;
+    color: #fff;
+    background: #24354a;
+    border: 0;
+    border-radius: 12px;
+    text-align: center;
+  }
+  .btn.primary { background: var(--accent); }
+  .btn.primary:active { background: var(--accent-dark); }
+  .btn:disabled { opacity: .55; }
+  .stage {
+    position: relative;
+    line-height: 0;
+    overflow: hidden;
+    border-radius: 10px;
+    background: #0a1119;
+    touch-action: none;
+  }
+  .stage img { width: 100%; display: block; user-select: none; -webkit-user-drag: none; }
+  .box {
+    position: absolute;
+    border: 2px dashed #4dd4a0;
+    background: rgba(77, 212, 160, .12);
+    box-sizing: border-box;
+    cursor: move;
+  }
+  .box .h {
+    position: absolute;
+    width: 26px;
+    height: 26px;
+    margin: -13px 0 0 -13px;
+    border-radius: 50%;
+    background: #4dd4a0;
+    border: 2px solid #0f1720;
+  }
+  .h.nw { left: 0; top: 0; } .h.n  { left: 50%; top: 0; }
+  .h.ne { left: 100%; top: 0; } .h.e { left: 100%; top: 50%; }
+  .h.se { left: 100%; top: 100%; } .h.s { left: 50%; top: 100%; }
+  .h.sw { left: 0; top: 100%; } .h.w { left: 0; top: 50%; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .hint { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+  .result { margin-top: 14px; }
+  .result .head { font-size: 14px; color: var(--muted); margin-bottom: 8px; }
+  .rowitem {
+    display: grid;
+    grid-template-columns: 34px 1.35fr 1fr;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .rowitem .idx { color: var(--muted); text-align: center; font-size: 15px; }
+  .rowitem input {
+    padding: 12px;
+    font-size: 18px;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: .5px;
+    color: var(--text);
+    background: #101a24;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    width: 100%;
+  }
+  .rowitem input.empty { border-color: var(--warn); }
+  .msg { font-size: 14px; margin-top: 8px; }
+  .msg.err { color: #ff8a80; }
+  .msg.ok { color: #7fd8a8; }
+  .codes { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  .codes input { flex: 1; }
+  .codes button { white-space: nowrap; padding: 12px 16px; font-size: 15px; }
+  .hidden { display: none; }
+  /* 文件输入只做屏幕外隐藏：保持可访问、可被辅助功能与自动化识别 */
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+</style>
+</head>
+<body>
+
+<h1>HMI 车号识别</h1>
+<p class="sub">在照片上框住要读取的 5 行，只识别框内车号与车型。</p>
+
+<div id="loginPanel" class="panel">
+  <label class="field">姓名</label>
+  <input type="text" id="username" autocomplete="username" placeholder="与检验系统登录名一致">
+  <label class="field">密码</label>
+  <input type="password" id="password" autocomplete="current-password" placeholder="请输入密码">
+  <button class="btn primary" id="loginBtn" style="margin-top:16px">登录</button>
+  <p class="msg" id="loginMsg"></p>
+</div>
+
+<main id="app" class="hidden">
+  <div class="panel">
+    <div id="stage" class="stage">
+      <img id="photo" alt="HMI 照片">
+      <div id="box" class="box hidden">
+        <span class="h nw" data-dir="nw"></span>
+        <span class="h n" data-dir="n"></span>
+        <span class="h ne" data-dir="ne"></span>
+        <span class="h e" data-dir="e"></span>
+        <span class="h se" data-dir="se"></span>
+        <span class="h s" data-dir="s"></span>
+        <span class="h sw" data-dir="sw"></span>
+        <span class="h w" data-dir="w"></span>
+      </div>
+    </div>
+    <div class="actions">
+      <label class="btn" for="fileInput">选择照片</label>
+      <button class="btn primary" id="runBtn">识别框内 5 行</button>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" class="sr-only" aria-label="选择 HMI 照片">
+    <p class="hint">拖动虚线框可整体移动，拖四角/四边可缩放。请只框住车号列和车型列。</p>
+    <div class="codes">
+      <input type="text" id="codesInput" placeholder="已知车型码，如 E2YB,88">
+      <button class="btn" id="codesBtn">保存</button>
+    </div>
+    <p class="msg" id="runMsg"></p>
+  </div>
+
+  <div class="panel result hidden" id="resultPanel">
+    <div class="head" id="resultHead">识别结果（可直接修改）</div>
+    <div id="rows"></div>
+    <div class="actions" style="grid-template-columns:1fr 1fr">
+      <button class="btn" id="copyBtn">复制结果</button>
+      <button class="btn" id="againBtn">重新识别</button>
+    </div>
+  </div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var API = '';
+  var stage = document.getElementById('stage');
+  var photo = document.getElementById('photo');
+  var box = document.getElementById('box');
+  var fileInput = document.getElementById('fileInput');
+  var runBtn = document.getElementById('runBtn');
+  var runMsg = document.getElementById('runMsg');
+  var resultPanel = document.getElementById('resultPanel');
+  var rowsBox = document.getElementById('rows');
+  var resultHead = document.getElementById('resultHead');
+  var codesInput = document.getElementById('codesInput');
+
+  var state = {
+    token: localStorage.getItem('hmi.token') || '',
+    rect: null,          // 相对图片显示尺寸的框 {x,y,w,h}
+    dragging: null,
+    busy: false
+  };
+
+  /* ---------- 登录 ---------- */
+  var loginPanel = document.getElementById('loginPanel');
+  var loginMsg = document.getElementById('loginMsg');
+
+  function showApp(logged) {
+    loginPanel.classList.toggle('hidden', logged);
+    document.getElementById('app').classList.toggle('hidden', !logged);
+  }
+
+  function login() {
+    var name = document.getElementById('username').value.trim();
+    var pwd = document.getElementById('password').value;
+    if (!name) { loginMsg.textContent = '请填写姓名'; loginMsg.className = 'msg err'; return; }
+    loginMsg.textContent = '登录中…';
+    loginMsg.className = 'msg';
+    fetch(API + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ inspectorName: name, password: pwd })
+    }).then(function (res) {
+      return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+    }).then(function (r) {
+      if (!r.ok) {
+        throw new Error((r.data && r.data.message) || '登录失败');
+      }
+      state.token = r.data.token;
+      localStorage.setItem('hmi.token', state.token);
+      loginMsg.textContent = '';
+      showApp(true);
+    }).catch(function (e) {
+      loginMsg.textContent = e.message || '登录失败，请检查网络';
+      loginMsg.className = 'msg err';
+    });
+  }
+
+  document.getElementById('loginBtn').addEventListener('click', login);
+  document.getElementById('password').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { login(); }
+  });
+
+  if (state.token) { showApp(true); }
+
+  /* ---------- 选图与默认框 ---------- */
+  fileInput.addEventListener('change', function () {
+    var file = fileInput.files && fileInput.files[0];
+    if (!file) { return; }
+    var url = URL.createObjectURL(file);
+    photo.onload = function () {
+      URL.revokeObjectURL(url);
+      lastW = photo.clientWidth;
+      lastH = photo.clientHeight;
+      resetBox();
+      resultPanel.classList.add('hidden');
+      runMsg.textContent = '';
+    };
+    photo.src = url;
+  });
+
+  function resetBox() {
+    var w = photo.clientWidth;
+    var h = photo.clientHeight;
+    if (!w || !h) { return; }
+    // 默认框住图片中上部一块区域，用户再拖到 5 行上
+    state.rect = { x: w * 0.06, y: h * 0.22, w: w * 0.72, h: h * 0.3 };
+    box.classList.remove('hidden');
+    paintBox();
+  }
+
+  function paintBox() {
+    var r = state.rect;
+    if (!r) { return; }
+    box.style.left = r.x + 'px';
+    box.style.top = r.y + 'px';
+    box.style.width = r.w + 'px';
+    box.style.height = r.h + 'px';
+  }
+
+  /** 图片显示尺寸变化时（转屏、窗口缩放），按比例保留用户已经框好的位置。 */
+  function rescaleBox(oldW, oldH) {
+    var w = photo.clientWidth;
+    var h = photo.clientHeight;
+    if (!w || !h || !oldW || !oldH || !state.rect) {
+      resetBox();
+      return;
+    }
+    var r = state.rect;
+    state.rect = {
+      x: r.x / oldW * w,
+      y: r.y / oldH * h,
+      w: r.w / oldW * w,
+      h: r.h / oldH * h
+    };
+    paintBox();
+  }
+
+  window.addEventListener('resize', function () {
+    if (!photo.clientWidth || !state.rect) { return; }
+    rescaleBox(lastW, lastH);
+    lastW = photo.clientWidth;
+    lastH = photo.clientHeight;
+  });
+
+  var lastW = 0;
+  var lastH = 0;
+
+  /* ---------- 拖动与缩放 ---------- */
+  function pointer(e) {
+    return { x: e.clientX, y: e.clientY };
+  }
+
+  stage.addEventListener('pointerdown', function (e) {
+    if (!state.rect) { return; }
+    var dir = e.target.getAttribute && e.target.getAttribute('data-dir');
+    var rect = stage.getBoundingClientRect();
+    var inside = e.clientX >= rect.left && e.clientX <= rect.right
+      && e.clientY >= rect.top && e.clientY <= rect.bottom;
+    if (!dir && !inside) { return; }
+    if (!dir && e.target !== box && !box.contains(e.target)) { return; }
+    e.preventDefault();
+    state.dragging = {
+      dir: dir || 'move',
+      start: pointer(e),
+      origin: { x: state.rect.x, y: state.rect.y, w: state.rect.w, h: state.rect.h }
+    };
+    stage.setPointerCapture(e.pointerId);
+  });
+
+  stage.addEventListener('pointermove', function (e) {
+    var d = state.dragging;
+    if (!d) { return; }
+    e.preventDefault();
+    var dx = e.clientX - d.start.x;
+    var dy = e.clientY - d.start.y;
+    var maxW = photo.clientWidth;
+    var maxH = photo.clientHeight;
+    var min = 60;
+    var o = d.origin;
+    var r = { x: o.x, y: o.y, w: o.w, h: o.h };
+
+    if (d.dir === 'move') {
+      r.x = clamp(o.x + dx, 0, maxW - o.w);
+      r.y = clamp(o.y + dy, 0, maxH - o.h);
+    } else {
+      if (d.dir.indexOf('w') >= 0) {
+        var nx = clamp(o.x + dx, 0, o.x + o.w - min);
+        r.w = o.w + (o.x - nx);
+        r.x = nx;
+      }
+      if (d.dir.indexOf('e') >= 0) {
+        r.w = clamp(o.w + dx, min, maxW - o.x);
+      }
+      if (d.dir.indexOf('n') >= 0) {
+        var ny = clamp(o.y + dy, 0, o.y + o.h - min);
+        r.h = o.h + (o.y - ny);
+        r.y = ny;
+      }
+      if (d.dir.indexOf('s') >= 0) {
+        r.h = clamp(o.h + dy, min, maxH - o.y);
+      }
+    }
+    state.rect = r;
+    paintBox();
+  });
+
+  function endDrag(e) {
+    if (!state.dragging) { return; }
+    state.dragging = null;
+    try { stage.releasePointerCapture(e.pointerId); } catch (ignored) {}
+  }
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  /* ---------- 裁剪并识别 ---------- */
+  runBtn.addEventListener('click', function () {
+    if (state.busy) { return; }
+    if (!photo.src || !photo.naturalWidth) {
+      runMsg.textContent = '请先选择一张 HMI 照片';
+      runMsg.className = 'msg err';
+      return;
+    }
+    if (!state.rect) {
+      runMsg.textContent = '请先框选 5 行';
+      runMsg.className = 'msg err';
+      return;
+    }
+    var ratio = photo.naturalWidth / photo.clientWidth;
+    var r = state.rect;
+    var sx = Math.round(r.x * ratio);
+    var sy = Math.round(r.y * ratio);
+    var sw = Math.round(r.w * ratio);
+    var sh = Math.round(r.h * ratio);
+    sw = Math.min(sw, photo.naturalWidth - sx);
+    sh = Math.min(sh, photo.naturalHeight - sy);
+    if (sw < 40 || sh < 40) {
+      runMsg.textContent = '框太小了，请重新框选';
+      runMsg.className = 'msg err';
+      return;
+    }
+    // 裁剪区域缩到长边 1200 再上传：传输小、识别快，字形仍有 40px 以上
+    var maxSide = 1200;
+    var scale = Math.min(1, maxSide / Math.max(sw, sh));
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.round(sw * scale);
+    canvas.height = Math.round(sh * scale);
+    canvas.getContext('2d').drawImage(photo, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(function (blob) {
+      upload(blob);
+    }, 'image/jpeg', 0.92);
+  });
+
+  function upload(blob) {
+    setBusy(true);
+    runMsg.textContent = '识别中…（免费服务器首次使用需等待约 1 分钟启动）';
+    runMsg.className = 'msg';
+    var form = new FormData();
+    form.append('file', blob, 'crop.jpg');
+    var codes = (codesInput.value || '').trim();
+    if (codes) { form.append('codes', codes); }
+    var started = Date.now();
+    fetch(API + '/api/hmi/recognize-crop', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + state.token },
+      body: form
+    }).then(function (res) {
+      return res.json().then(function (data) { return { ok: res.ok, status: res.status, data: data }; });
+    }).then(function (r) {
+      if (r.status === 401) {
+        state.token = '';
+        localStorage.removeItem('hmi.token');
+        showApp(false);
+        throw new Error('登录已过期，请重新登录');
+      }
+      if (!r.ok) {
+        throw new Error((r.data && r.data.message) || '识别失败');
+      }
+      var cost = Date.now() - started;
+      renderRows(r.data.rows || [], r.data.elapsedMs || cost);
+      runMsg.textContent = '识别完成';
+      runMsg.className = 'msg ok';
+    }).catch(function (e) {
+      runMsg.textContent = e.message || '识别失败，请重试';
+      runMsg.className = 'msg err';
+    }).then(function () {
+      setBusy(false);
+    });
+  }
+
+  function setBusy(busy) {
+    state.busy = busy;
+    runBtn.disabled = busy;
+    runBtn.textContent = busy ? '识别中…' : '识别框内 5 行';
+  }
+
+  /* ---------- 结果 ---------- */
+  function renderRows(rows, elapsed) {
+    rowsBox.innerHTML = '';
+    for (var i = 0; i < 5; i++) {
+      var row = rows[i] || {};
+      var wrap = document.createElement('div');
+      wrap.className = 'rowitem';
+
+      var idx = document.createElement('div');
+      idx.className = 'idx';
+      idx.textContent = String(i + 1);
+
+      var car = document.createElement('input');
+      car.type = 'text';
+      car.placeholder = '车号';
+      car.value = row.carNumber || '';
+      car.className = car.value ? '' : 'empty';
+
+      var model = document.createElement('input');
+      model.type = 'text';
+      model.placeholder = '车型';
+      model.value = row.modelValue || '';
+      model.className = model.value ? '' : 'empty';
+
+      wrap.appendChild(idx);
+      wrap.appendChild(car);
+      wrap.appendChild(model);
+      rowsBox.appendChild(wrap);
+    }
+    resultHead.textContent = '识别结果（可直接修改）· 服务端耗时 ' + elapsed + ' ms';
+    resultPanel.classList.remove('hidden');
+  }
+
+  document.getElementById('copyBtn').addEventListener('click', function () {
+    var lines = [];
+    var items = rowsBox.querySelectorAll('.rowitem');
+    for (var i = 0; i < items.length; i++) {
+      var inputs = items[i].querySelectorAll('input');
+      lines.push((i + 1) + '\t' + inputs[0].value.trim() + '\t' + inputs[1].value.trim());
+    }
+    var text = lines.join('\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text);
+    }
+    runMsg.textContent = '已复制 5 行结果';
+    runMsg.className = 'msg ok';
+  });
+
+  document.getElementById('againBtn').addEventListener('click', function () {
+    resultPanel.classList.add('hidden');
+    runMsg.textContent = '';
+  });
+
+  /* ---------- 车型码设置 ---------- */
+  codesInput.value = localStorage.getItem('hmi.codes') || '';
+  document.getElementById('codesBtn').addEventListener('click', function () {
+    localStorage.setItem('hmi.codes', (codesInput.value || '').trim());
+    runMsg.textContent = '车型码已保存';
+    runMsg.className = 'msg ok';
+  });
+})();
+</script>
+</body>
+</html>
