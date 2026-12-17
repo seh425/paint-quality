@@ -7,6 +7,11 @@ spring:
     password: "${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:}}"
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:10}
+      # Render 免费版 PostgreSQL 空闲后会休眠，唤醒需要几秒到几十秒。
+      # 启动时最多等 60 秒让数据库就绪，避免"数据库慢启动导致整个部署被判失败"。
+      initialization-fail-timeout: 60000
+      connection-timeout: 10000
+      validation-timeout: 5000
   jpa:
     open-in-view: false
     hibernate:
