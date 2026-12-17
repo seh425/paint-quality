@@ -22,12 +22,17 @@ RUN python3 -m venv /opt/ocr-venv \
        -r /app/ocr-requirements.txt
 COPY server/ocr-service/app.py /app/ocr-service/app.py
 ENV APP_HMI_OCR_SERVICE_URL="http://127.0.0.1:8100"
-# Render 免费层只有 512MB 内存，必须给 OCR 服务留出空间：
-# Java 堆 200MB + 元空间 128MB（实测 RSS 约 300MB），OCR 服务实测约 130~160MB，
-# 合计约 460MB，留出系统余量。小内存下 SerialGC 更省。
-ENV JAVA_TOOL_OPTIONS="-Xmx200m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC"
-# onnxruntime 默认按 CPU 核数开线程，免费层 0.1 核，限成 1 个线程更稳也更省内存
+# Render 免费层只有 512MB 内存，两个进程必须都压到很小：
+# Java 堆 140MB + 元空间 96MB + 代码缓存/直接内存各 48MB（RSS 约 230MB），
+# OCR 服务约 130~160MB，合计留出约 100MB 系统余量。
+# TieredStopAtLevel=1 只做 C1 编译，省代码缓存和编译内存，启动也更快；
+# OCR 计算在 Python 侧，Java 侧降编译等级对识别速度没有影响。
+ENV JAVA_TOOL_OPTIONS="-Xmx140m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=48m -XX:MaxDirectMemorySize=48m -XX:TieredStopAtLevel=1 -XX:+UseSerialGC"
+# onnxruntime 默认按 CPU 核数开线程，容器里能看到宿主的几十个核，
+# 线程一多每个线程都有内存 arena，很容易撑爆 512MB，这里统一限成 1。
 ENV OMP_NUM_THREADS="1"
+ENV OPENBLAS_NUM_THREADS="1"
+ENV MKL_NUM_THREADS="1"
 COPY --from=build /build/target/*.jar app.jar
 # 降级用的 Tesseract 语言包：RapidOCR 不可用时 Java 会自动改用它，保证接口始终可用
 COPY server/tessdata /app/tessdata

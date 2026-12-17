@@ -19,7 +19,8 @@ app = FastAPI(title="HMI OCR")
 # 否则它内部的参数合并逻辑会 KeyError。
 engine = RapidOCR(
     use_angle_cls=False,
-    rec_batch_num=16,
+    # 512MB 容器里批次越大内存峰值越高，4 已经够用（框数量本来就少）
+    rec_batch_num=4,
     rec_model_path="",
     det_limit_side_len=1600,
     det_limit_type="max",

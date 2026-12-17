@@ -29,6 +29,10 @@ spring:
 
 server:
   port: ${PORT:8080}
+  tomcat:
+    threads:
+      # 每个线程占 1MB 栈，免费层 512MB 内存下不宜开太多
+      max: 16
 
 app:
   data-dir: ${APP_DATA_DIR:./data}
